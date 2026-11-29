@@ -1,0 +1,65 @@
+# Protocol
+
+What sources, the server and views say to each other. Part of [PSST](../PSST.md).
+
+## Requirements
+
+1. The server reads only what it needs to route and keep a message. The content reaches views untouched.
+2. A message keeps the id and time its source gave it, so sending it twice never duplicates it and history stays in order.
+3. A topic's state is its latest message.
+4. Every question ends once, and its source learns how.
+5. The server keeps each outcome until its source, or the relay holding it for the source, confirms it.
+6. Only a source's private key makes a message the server takes as that source's, and only that key opens its outcomes. Whatever carries them in between needs no trust.
+
+## Design
+
+### Messages
+
+A message has two parts. The server reads the first:
+
+- an **id** and a **time**, both set by the source;
+- a **level**: debug, info, warn or error;
+- a **key**, optional, which makes the message part of a topic;
+- a **deadline**, optional, for the next message on its key;
+- a **form**, optional, which makes the message a question.
+
+The second part is for views only:
+
+- a **summary**: one line of plain text, so every view can list the message;
+- a **body**, optional: any content, tagged with its media type, such as `text/markdown`, `text/x-diff` or `image/png`.
+
+A view renders the types it knows, and shows other text as is and anything else as a file. The server searches bodies whose type starts with `text/`.
+
+### Topics
+
+The messages a source sends under one key form a topic, and keys belong to their source. The topic's state is its latest message, so each message on a key describes the thing as it is now. A note that doesn't, such as "backup started", goes without a key.
+
+When a message carries a deadline and no message comes on its key by then, the server marks the topic overdue. A deadline comes from the source, which knows its own schedule. A job that never sent a first message has no deadline, so it goes unnoticed.
+
+Views can **acknowledge** a topic, to say it's been seen, and **forget** it. A forgotten topic leaves the views, keeps its history, and comes back with the next message on its key. Both are shared by every view.
+
+### Questions
+
+A form holds items, each with a label and a fixed list of choices. A question is answered whole: one choice per item, sent at once.
+
+A question can carry its own deadline. It ends once, in one of four ways, and the server tells its source which:
+
+- **answered**, with the choices;
+- **replaced** by a newer question on the same key;
+- **expired**, when its deadline passed;
+- **dismissed** by a view, or because its topic was forgotten.
+
+A source that doesn't wait for the answer ignores the outcomes it doesn't need. Acting on an answer doesn't change the topic: the source sends a new message once it has acted.
+
+### Delivery
+
+A source, or the relay on its machine, opens a connection to the server and keeps it open. Messages go up through it, and the server sends outcomes down as soon as they exist. The receiver confirms each outcome, and the server sends it again on the next connection until it does, so a source may get the same outcome twice and drops it by the question's id. The relay keeps the outcomes it received until their source collects them.
+
+### Keys
+
+Each source has an Ed25519 key pair. It keeps the private half, and the server's settings list the public half under the source's name.
+
+- **Messages** are signed by their source. The server drops a message whose signature doesn't match, and one whose id it already has, so a copied message sent again changes nothing.
+- **Outcomes** are signed by the server and encrypted for their source's public key. The relay hands them to any program that asks, and only the right source opens them.
+
+A relay therefore holds no secret and can't forge anything. Its queue still shows the content of the messages waiting in it, so only the relay's own user reads it.
