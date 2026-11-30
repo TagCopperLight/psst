@@ -1,0 +1,12 @@
+services:
+  psst:
+    build: .
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:8080:8080
+    volumes:
+      - ./server.toml:/etc/psst/server.toml:ro
+      - data:/var/lib/psst
+
+volumes:
+  data:

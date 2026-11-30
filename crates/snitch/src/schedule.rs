@@ -17,9 +17,14 @@ pub async fn next_run(when: &str, after: Timestamp) -> Result<Timestamp> {
         "{when:?} isn't a systemd calendar: {}",
         String::from_utf8_lossy(&output.stderr).trim()
     );
-    let line = stdout
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("(in UTC): "))
+    let utc = |prefix| {
+        stdout
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix(prefix))
+            .find(|time: &&str| time.ends_with(" UTC"))
+    };
+    let line = utc("(in UTC): ")
+        .or_else(|| utc("Next elapse: "))
         .with_context(|| format!("{when:?} never runs again"))?;
     let time = DateTime::strptime("%a %Y-%m-%d %H:%M:%S UTC", line)
         .with_context(|| format!("reading systemd-analyze's {line:?}"))?;
