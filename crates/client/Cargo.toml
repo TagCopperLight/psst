@@ -1,0 +1,14 @@
+[package]
+name = "psst-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+futures-util.workspace = true
+psst-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }

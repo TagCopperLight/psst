@@ -3,23 +3,31 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use jiff::Timestamp;
 use psst_protocol::{
-    Level, Message, PrivateKey, PublicKey, ServerFrame, Signed, generate_key, read_key,
+    Challenge, Event, Level, Message, PrivateKey, PublicKey, Reply, Request, Signed, SourceDown,
+    generate_key, read_key,
 };
-use tokio::{sync::Notify, time::sleep};
+use tokio::{
+    sync::{Notify, broadcast},
+    time::sleep,
+};
 
 use crate::{
     settings::{SERVER, Settings},
-    store::{Store, Stored},
+    store::{Added, Store},
 };
+
+const FEED_BUFFER: usize = 1024;
 
 pub struct App {
     store: Mutex<Store>,
     sources: HashMap<String, PublicKey>,
+    views: HashMap<String, PublicKey>,
     key: PrivateKey,
     due_changed: Notify,
+    feed: broadcast::Sender<Event>,
 }
 
 impl App {
@@ -33,19 +41,21 @@ impl App {
             generate_key(&key_path)?
         };
         Ok(Self {
-            store: Mutex::new(Store::open(&settings.data.join("psst.db"))?),
+            store: Mutex::new(Store::open(&settings.data.join("psst.db"), settings.wake)?),
             sources: settings.sources,
+            views: settings.views,
             key,
             due_changed: Notify::new(),
+            feed: broadcast::channel(FEED_BUFFER).0,
         })
     }
 
-    pub fn receive(&self, signed: Signed<Message>) -> Result<ServerFrame> {
+    pub fn receive(&self, signed: Signed<Message>) -> Result<SourceDown> {
         let id = payload_id(&signed.payload)
             .inspect_err(|error| self.record_drop(&signed.signer, &format!("{error:#}")))?;
         let refused = |reason: String| {
             self.record_drop(&signed.signer, &format!("message {id}: {reason}"));
-            Ok(ServerFrame::Refused {
+            Ok(SourceDown::Refused {
                 signer: signed.signer.clone(),
                 id,
                 reason,
@@ -61,27 +71,106 @@ impl App {
             Ok(message) => message,
             Err(error) => return refused(format!("{error:#}")),
         };
-        if self.store().add(&signed.signer, &message, &signed)? == Stored::New
-            && message.due.is_some()
-        {
-            self.due_changed.notify_one();
+        let added = self.store().add(&signed.signer, &message, &signed)?;
+        if let Some(Added { record, topic }) = added {
+            self.publish(Event::Message(record));
+            if let Some(topic) = topic {
+                self.publish(Event::Topic(topic));
+            }
+            if message.due.is_some() {
+                self.due_changed.notify_one();
+            }
         }
-        Ok(ServerFrame::Received {
+        Ok(SourceDown::Received {
             signer: signed.signer,
             id,
         })
     }
 
-    pub fn record_drop(&self, signer: &str, reason: &str) {
-        let summary = format!("Dropped a message from {signer:?}: {reason}");
-        if let Err(error) = self.record(Message::new(Level::Warn, summary)) {
-            eprintln!("could not record a dropped message: {error:#}");
+    pub fn log_in(&self, challenge: &Challenge, login: &Signed<Challenge>) -> Result<()> {
+        let checked = self
+            .views
+            .get(&login.signer)
+            .context("unknown view")
+            .and_then(|key| login.open(key))
+            .and_then(|answer| {
+                ensure!(&answer == challenge, "answer to another challenge");
+                Ok(())
+            });
+        if let Err(error) = &checked {
+            let summary = format!("Refused the view {:?}: {error:#}", login.signer);
+            self.record_or_log(Message::new(Level::Warn, summary));
+        }
+        checked
+    }
+
+    pub fn request(&self, request: Request) -> Result<Reply> {
+        let mut store = self.store();
+        Ok(match request {
+            Request::Topics => Reply::Topics {
+                topics: store.topics()?,
+            },
+            Request::History {
+                source,
+                key,
+                before,
+                limit,
+            } => Reply::Messages {
+                messages: store.history(&source, key.as_deref(), before, limit)?,
+            },
+            Request::Search { query, limit } => match store.search(&query, limit) {
+                Ok(messages) => Reply::Messages { messages },
+                Err(error) => Reply::Failed {
+                    reason: format!("{error:#}"),
+                },
+            },
+            Request::Acknowledge { source, key } => {
+                self.changed(store.acknowledge(&source, &key)?, &source, &key)
+            }
+            Request::Forget { source, key } => {
+                self.changed(store.forget(&source, &key)?, &source, &key)
+            }
+        })
+    }
+
+    fn changed(&self, topic: Option<psst_protocol::Topic>, source: &str, key: &str) -> Reply {
+        let Some(topic) = topic else {
+            return Reply::Failed {
+                reason: format!("no topic {key:?} from {source:?}"),
+            };
+        };
+        self.publish(Event::Topic(topic));
+        Reply::Done
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.feed.subscribe()
+    }
+
+    fn publish(&self, event: Event) {
+        if self.feed.receiver_count() > 0 {
+            self.feed.send(event).expect("the feed has a receiver");
         }
     }
 
-    fn record(&self, message: Message) -> Result<()> {
-        let signed = Signed::sign(SERVER, &self.key, &message)?;
-        self.store().add(SERVER, &message, &signed)?;
+    pub fn record_drop(&self, signer: &str, reason: &str) {
+        self.record_or_log(Message::new(
+            Level::Warn,
+            format!("Dropped a message from {signer:?}: {reason}"),
+        ));
+    }
+
+    fn record_or_log(&self, message: Message) {
+        if let Err(error) = self.record(&message) {
+            eprintln!("could not record {:?}: {error:#}", message.summary);
+        }
+    }
+
+    fn record(&self, message: &Message) -> Result<()> {
+        let signed = Signed::sign(SERVER, &self.key, message)?;
+        if let Some(Added { record, .. }) = self.store().add(SERVER, message, &signed)? {
+            self.publish(Event::Message(record));
+        }
         Ok(())
     }
 
@@ -108,7 +197,9 @@ impl App {
             let mut message = Message::new(Level::Error, format!("No news since {since}"));
             message.key = Some(overdue.key);
             let signed = Signed::sign(SERVER, &self.key, &message)?;
-            store.add_overdue(&overdue.source, &message, &signed)?;
+            let (record, topic) = store.add_overdue(&overdue.source, &message, &signed)?;
+            self.publish(Event::Message(record));
+            self.publish(Event::Topic(topic));
         }
         Ok(())
     }
@@ -128,33 +219,4 @@ fn payload_id(payload: &str) -> Result<uuid::Uuid> {
     Ok(serde_json::from_str::<Id>(payload)
         .context("a payload without an id")?
         .id)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use jiff::SignedDuration;
-
-    #[tokio::test]
-    async fn marks_a_topic_when_its_due_time_passes() {
-        let dir = tempfile::tempdir().unwrap();
-        let laptop = generate_key(&dir.path().join("laptop")).unwrap();
-        let settings = Settings {
-            listen: "127.0.0.1:0".parse().unwrap(),
-            data: dir.path().join("data"),
-            sources: HashMap::from([("laptop".into(), laptop.public_key().clone())]),
-        };
-        let app = std::sync::Arc::new(App::open(settings).unwrap());
-        let watcher = app.clone();
-        let watching = tokio::spawn(async move { watcher.watch_due().await });
-        let mut message = Message::new(Level::Info, "backup done");
-        message.key = Some("backup".into());
-        message.due = Some(Timestamp::now() + SignedDuration::from_millis(100));
-        app.receive(Signed::sign("laptop", &laptop, &message).unwrap())
-            .unwrap();
-        assert!(app.store().next_due().unwrap().is_some());
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        assert_eq!(app.store().next_due().unwrap(), None);
-        watching.abort();
-    }
 }

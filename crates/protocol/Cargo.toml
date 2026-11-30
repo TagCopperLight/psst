@@ -11,4 +11,5 @@ jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ssh-key = { version = "0.6.7", default-features = false, features = ["ed25519", "std", "alloc", "getrandom"] }
+strum = { version = "0.28.0", features = ["derive"] }
 uuid.workspace = true

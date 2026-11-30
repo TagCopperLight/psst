@@ -1,0 +1,22 @@
+[package]
+name = "psst-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "psst"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4.6.10", features = ["derive"] }
+jiff.workspace = true
+psst-client.workspace = true
+psst-protocol.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+toml.workspace = true
+
+[dev-dependencies]
+psst-e2e.workspace = true
