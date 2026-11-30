@@ -4,7 +4,10 @@ use std::{
 };
 
 use psst_client::{SourceClient, ViewClient};
-use psst_protocol::{PrivateKey, PublicKey, generate_key};
+use psst_protocol::{
+    Event, Form, Item, Level, Message, Outcome, PrivateKey, PublicKey, Reply, Request, Topic,
+    generate_key,
+};
 use psst_relay::Relay;
 use psst_server::Settings;
 use tempfile::TempDir;
@@ -116,4 +119,57 @@ impl TestRelay {
     pub fn stop(self) {
         self.task.abort();
     }
+}
+
+pub fn on_key(level: Level, key: &str) -> Message {
+    let mut message = Message::new(level, format!("news on {key}"));
+    message.key = Some(key.into());
+    message
+}
+
+pub fn question_on(key: &str) -> Message {
+    let mut message = on_key(Level::Warn, key);
+    let choices = vec!["apply".into(), "revert".into()];
+    let items = vec![Item {
+        label: "/etc/hosts".into(),
+        choices,
+    }];
+    message.form = Some(Form {
+        items,
+        expires: None,
+    });
+    message
+}
+
+pub async fn next_topic(view: &mut ViewClient) -> Topic {
+    loop {
+        if let Event::Topic(topic) = view.next_event().await.unwrap() {
+            return topic;
+        }
+    }
+}
+
+pub async fn next_outcome(view: &mut ViewClient) -> Outcome {
+    loop {
+        if let Event::Outcome(outcome) = view.next_event().await.unwrap() {
+            return outcome;
+        }
+    }
+}
+
+pub async fn topics(view: &mut ViewClient) -> Vec<Topic> {
+    let Reply::Topics { topics } = view.request(Request::Topics).await.unwrap() else {
+        panic!("no topics")
+    };
+    topics
+}
+
+pub async fn messages(view: &mut ViewClient, request: Request) -> Vec<Message> {
+    let Reply::Messages { messages } = view.request(request).await.unwrap() else {
+        panic!("no messages")
+    };
+    messages
+        .iter()
+        .map(|record| record.message().unwrap())
+        .collect()
 }

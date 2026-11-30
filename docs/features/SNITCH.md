@@ -12,6 +12,8 @@ The source that speaks for programs that don't know psst. It runs the scripts it
 
 ## Design
 
+The snitch's settings name it as a source and hold its key, the server's public key, the address it sends to, which is the relay's socket unless they say otherwise, and its scripts.
+
 ### Scripts
 
 ```toml
@@ -24,7 +26,7 @@ answer = "/etc/psst/scripts/drift-answer"
 ```
 
 - `user` is required, so a script that runs as root always says so.
-- `when` takes systemd's calendar syntax, and a run missed while the machine was off happens when the snitch starts. A script without `when` runs all the time, and the snitch starts it again when it exits.
+- `when` takes systemd's calendar syntax, and a run missed while the machine was off happens when the snitch starts. A newly listed script waits for its first scheduled time. A script without `when` runs all the time, and the snitch starts it again when it exits.
 - `answer` handles the outcomes of questions whose run has already exited.
 - `run` and `answer` are shell command lines. A script whose `user` isn't the snitch's own runs through `setpriv`, with that user's groups.
 - A script that ends with an error is reported as a warning from the snitch.
@@ -34,9 +36,9 @@ answer = "/etc/psst/scripts/drift-answer"
 The snitch gives each run a secret, in an environment variable, that lives as long as the run. Scripts talk to the snitch with two commands, which pass the secret back:
 
 - `snitch send` sends a message;
-- `snitch ask` asks a question, and with `--wait`, waits for the outcome and prints it.
+- `snitch ask` asks a question under a key it must give, and with `--wait`, waits for the outcome and prints it.
 
-The snitch refuses a command without a live secret, so a program it didn't start can't speak with its key. It puts the script's name in front of every key, so `drift` writes only under `drift/`. A question asked without a key goes on the script's name, so the next run's question replaces it.
+The snitch refuses a command without a live secret, so a program it didn't start can't speak with its key. It puts the script's name in front of every key, so `drift` writes only under `drift/`. A question replaces the open one on its key, so a script that asks the same question at each run reuses its key, and gives different questions different keys.
 
 ### Answers
 
@@ -44,10 +46,10 @@ A run waiting with `--wait` gets its outcome. Otherwise the snitch runs `answer`
 
 ### Scripts it ships
 
-Two scripts come with the snitch, as `snitch journal` and `snitch containers`, and work like any other:
+Two scripts come with the snitch, as their own programs, and speak through `snitch send` like any other:
 
-- **journal** follows the systemd journal. It reports every unit that fails, at error, until the unit next succeeds, and the entries of the programs its own settings name. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A unit started by a timer gets its due time from the timer's next run, plus a margin, so changing the timer moves it.
-- **containers** follows Docker's events. A container that turns unhealthy, restarts in a loop or runs out of memory sets its topic to error, and back to info once it's healthy.
+- **snitch-journal** follows the systemd journal. It reports every system unit that fails, at error, until the unit next succeeds, so only failing units get a topic. At start it reports the units already failed; entries written while it wasn't running are missed. It also reports the entries of the programs its own settings name. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A failed unit started by a timer gets its due time from the timer's next run, plus an hour, so changing the timer moves it.
+- **snitch-containers** follows Docker's events. A container that turns unhealthy, runs out of memory, or exits three times within five minutes sets its topic to error. It goes back to info once it's healthy, or once it has stayed up five minutes.
 
 ## Choices
 

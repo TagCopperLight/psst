@@ -8,15 +8,16 @@ psst gathers the messages of apps, scripts and machines in one server. You read 
 
 ## Run it
 
-Copy `server.example.toml` to `server.toml`, list your sources' and views' public keys (`ssh-keygen -t ed25519` makes a key), and start the server behind your HTTPS reverse proxy:
+In `docker/`, copy `server.example.toml` to `server.toml`, list your sources' and views' public keys (`ssh-keygen -t ed25519` makes a key), and start the server behind your HTTPS reverse proxy:
 
 ```sh
+cd docker
 docker compose up -d
 ```
 
 The server prints its own public key when it starts; sources need it.
 
-On each machine, `psst-relay` carries messages to the server, and `snitch serve` runs your scripts. Read and answer with the CLI:
+On each machine, `psst-relay` carries messages to the server, and `snitch serve` runs your scripts, such as `snitch-journal` and `snitch-containers`. Read and answer with the CLI:
 
 ```sh
 psst topics

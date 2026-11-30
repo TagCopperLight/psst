@@ -1,21 +1,12 @@
 use std::time::Duration;
 
 use psst_client::ViewClient;
-use psst_protocol::{End, Form, Item, Level, Message, Reply, Request, SourceDown};
+use psst_e2e::{messages, question_on};
+use psst_protocol::{End, Level, Message, Reply, Request, SourceDown};
 use uuid::Uuid;
 
 fn question() -> Message {
-    let mut message = Message::new(Level::Warn, "drift found");
-    message.key = Some("drift".into());
-    let choices = vec!["apply".into(), "revert".into()];
-    message.form = Some(Form {
-        items: vec![Item {
-            label: "/etc/hosts".into(),
-            choices,
-        }],
-        expires: None,
-    });
-    message
+    question_on("drift")
 }
 
 async fn history(view: &mut ViewClient) -> Vec<Uuid> {
@@ -25,13 +16,7 @@ async fn history(view: &mut ViewClient) -> Vec<Uuid> {
         before: None,
         limit: 10,
     };
-    let Reply::Messages { messages } = view.request(request).await.unwrap() else {
-        panic!()
-    };
-    messages
-        .iter()
-        .map(|record| record.message().unwrap().id)
-        .collect()
+    messages(view, request).await.iter().map(|m| m.id).collect()
 }
 
 async fn until_in_history(view: &mut ViewClient, id: Uuid) {

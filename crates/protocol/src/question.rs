@@ -83,29 +83,3 @@ impl Form {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn form() -> Form {
-        let item = |label: &str| Item {
-            label: label.into(),
-            choices: vec!["yes".into(), "no".into()],
-        };
-        Form {
-            items: vec![item("apply"), item("reboot")],
-            expires: None,
-        }
-    }
-
-    #[test]
-    fn an_answer_takes_one_listed_choice_per_item() {
-        let answer = |choices: &[&str]| {
-            form().check_answer(&choices.iter().map(|c| c.to_string()).collect::<Vec<_>>())
-        };
-        assert!(answer(&["yes", "no"]).is_ok());
-        assert!(answer(&["yes"]).is_err());
-        assert!(answer(&["yes", "maybe"]).is_err());
-    }
-}

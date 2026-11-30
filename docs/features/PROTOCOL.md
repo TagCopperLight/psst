@@ -32,9 +32,9 @@ A view renders the types it knows, and shows other text as is and anything else 
 
 ### Topics
 
-The messages a source sends under one key form a topic, and keys belong to their source. The topic's state is its latest message, so each message on a key describes the thing as it is now. A note that doesn't, such as "backup started", goes without a key.
+The messages a source sends under one key form a topic, and keys belong to their source. The topic's state is its latest message by the source's time, so each message on a key describes the thing as it is now, and an older message that arrives late joins the history without changing the state. A note that doesn't, such as "backup started", goes without a key.
 
-When a message carries a due time and no message comes on its key by then, the server adds its own message to the topic, at error, saying since when it's had no news. The topic's state is still its latest message, so views treat it like any other error, and the server's signature shows where it came from. The source's next message on the key sets the state again. A due time comes from the source, which knows its own schedule. A key that never got a first message has none, so it goes unnoticed.
+When a message carries a due time and no message comes on its key by then, the server adds its own message to the topic, at error, saying since when it's had no news. The topic's state is still its latest message, so views treat it like any other error, and the server's signature shows where it came from. The source's next newer message on the key sets the state again, even one made before the due time that arrived late. A due time comes from the source, which knows its own schedule. A key that never got a first message has none, so it goes unnoticed.
 
 Views can **acknowledge** a topic, to say it's been seen, and **forget** it. The next message on an acknowledged key wakes the topic up, or, if the server's settings say so, only a message of a higher level than the one acknowledged. A forgotten topic leaves the views, keeps its history, stops waiting for its due time, and comes back with the next message on its key. Both are shared by every view.
 
@@ -53,11 +53,11 @@ A source that doesn't wait for the answer ignores the outcomes it doesn't need. 
 
 ### Delivery
 
-A source, or the relay on its machine, opens a connection to the server and keeps it open. Messages go up through it, and the server sends outcomes down as soon as they exist. The source confirms each outcome with its signature, and the server sends it again on the next connection until it does, so a source may get the same outcome twice and drops it by the question's id. The relay keeps each outcome until its source's confirmation passes through, so a program that collects an outcome without confirming it removes nothing.
+A source, or the relay on its machine, opens a connection to the server and keeps it open. Messages go up through it, and the server answers each one: taken, or refused with the reason. The connection names the sources whose outcomes it carries, and the server sends it their outcomes that wait for confirmation, then each new one as soon as it exists. The source confirms each outcome with its signature, and the server sends it again on the next connection until it does, so a source may get the same outcome twice and drops it by the question's id. The relay keeps each outcome until its source's confirmation passes through, so a program that collects an outcome without confirming it removes nothing.
 
 ### Keys
 
-Each source has an Ed25519 key pair. It keeps the private half, and the server's settings list the public half under the source's name.
+Each source has an Ed25519 key pair, in OpenSSH's format, so `ssh-keygen` makes one. It keeps the private half, and the server's settings list the public half under the source's name. Every signature names what it's for, a message, an outcome, a confirmation or a view's login, so one can't pass for another.
 
 - **Messages** are signed by their source. The server drops a message whose signature doesn't match, and one whose id it already has, so a copied message sent again changes nothing.
 - **Outcomes** are signed by the server, and each source knows the server's public key. Anyone who gets an outcome can read it, but can't change it, and only its source's signed confirmation removes it.

@@ -90,7 +90,7 @@ async fn scripts_report_and_ask_under_their_own_name() {
         script("hello", "snitch send --key greet 'hello from a script'; exec sleep 600", None),
         script(
             "drift",
-            &format!("echo '{FORM}' | snitch ask --form - --wait 'apply drift?' > {}/waited.json; exec sleep 600", out.display()),
+            &format!("echo '{FORM}' | snitch ask --form - --key hosts --wait 'apply drift?' > {}/waited.json; exec sleep 600", out.display()),
             None,
         ),
         script(
@@ -119,7 +119,7 @@ async fn scripts_report_and_ask_under_their_own_name() {
     .await;
     let mut keys: Vec<_> = questions.iter().map(|q| q.key.clone().unwrap()).collect();
     keys.sort();
-    assert_eq!(keys, ["drift", "reboot/now"]);
+    assert_eq!(keys, ["drift/hosts", "reboot/now"]);
     for question in &questions {
         let answer = Request::Answer {
             source: "laptop".into(),

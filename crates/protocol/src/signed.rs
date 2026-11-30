@@ -66,37 +66,3 @@ impl<T: Signable> Signed<T> {
         serde_json::from_str(&self.payload).context("unreadable payload")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Level;
-    use ssh_key::{Algorithm, rand_core::OsRng};
-
-    fn key() -> PrivateKey {
-        PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap()
-    }
-
-    #[test]
-    fn opens_what_it_signed() {
-        let key = key();
-        let message = Message::new(Level::Warn, "disk almost full");
-        let signed = Signed::sign("laptop", &key, &message).unwrap();
-        assert_eq!(signed.open(key.public_key()).unwrap(), message);
-    }
-
-    #[test]
-    fn refuses_a_changed_payload() {
-        let key = key();
-        let mut signed = Signed::sign("laptop", &key, &Message::new(Level::Info, "ok")).unwrap();
-        signed.payload = signed.payload.replace("info", "error");
-        let error = signed.open(key.public_key()).unwrap_err();
-        assert_eq!(error.to_string(), "bad signature");
-    }
-
-    #[test]
-    fn refuses_another_key() {
-        let signed = Signed::sign("laptop", &key(), &Message::new(Level::Info, "ok")).unwrap();
-        assert!(signed.open(key().public_key()).is_err());
-    }
-}

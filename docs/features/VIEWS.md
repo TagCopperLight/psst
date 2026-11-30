@@ -12,13 +12,13 @@ How views read messages and act on them. Part of [PSST](../PSST.md).
 
 ### What the server offers
 
-The server gives each view a live feed of what changes: new messages, topic states, acknowledgements, forgotten topics and question outcomes. A view can also search the history.
+The server gives each view a live feed of what changes: new messages, topic states, acknowledgements, forgotten topics and question outcomes. A view can also list the topics and the questions still open, page through a source's history, and search it.
 
 A view acts on the server with four actions: **acknowledge** or **forget** a topic, **answer** or **dismiss** a question ([PROTOCOL](PROTOCOL.md)).
 
 ### Keys
 
-Each view has a key pair. The web app uses a passkey on each device, and the other views hold a key file. A view key either only reads, or also acts.
+Each view has a key pair, and logs in by signing a challenge from the server. The web app uses a passkey on each device, and the other views hold a key file. A view key either only reads, or also acts.
 
 A view that acts can add a device and remove one. The server keeps the keys of devices added this way in its database.
 
@@ -28,7 +28,7 @@ The CLI is a program of its own, with the server's address and its key file in i
 
 ### The server's own events
 
-The server is a source too, for what happens to it: a device added or removed, a message dropped for a bad signature. Every view sees these events, so a device added behind the user's back shows up like any other message.
+The server is a source too, for what happens to it: a device added or removed, a message it refused, a view whose login it refused. Every view sees these events, so a device added behind the user's back shows up like any other message.
 
 ## Choices
 

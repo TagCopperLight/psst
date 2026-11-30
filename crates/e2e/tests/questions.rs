@@ -1,29 +1,20 @@
 use jiff::{SignedDuration, Timestamp};
 use psst_client::ViewClient;
-use psst_protocol::{End, Form, Item, Level, Message, Reply, Request};
+use psst_e2e::{messages, question_on};
+use psst_protocol::{End, Message, Reply, Request};
 use uuid::Uuid;
 
 fn question(expires: Option<Timestamp>) -> Message {
-    let mut message = Message::new(Level::Warn, "drift found");
-    message.key = Some("drift".into());
-    let choices = vec!["apply".into(), "revert".into()];
-    message.form = Some(Form {
-        items: vec![Item {
-            label: "/etc/hosts".into(),
-            choices,
-        }],
-        expires,
-    });
+    let mut message = question_on("drift");
+    message.form.as_mut().unwrap().expires = expires;
     message
 }
 
 async fn open_questions(view: &mut ViewClient) -> Vec<Uuid> {
-    let Reply::Messages { messages } = view.request(Request::Questions).await.unwrap() else {
-        panic!("no questions")
-    };
-    messages
+    messages(view, Request::Questions)
+        .await
         .iter()
-        .map(|record| record.message().unwrap().id)
+        .map(|q| q.id)
         .collect()
 }
 

@@ -1,26 +1,10 @@
 use jiff::{SignedDuration, Timestamp};
 use psst_client::ViewClient;
-use psst_protocol::{Event, Level, Message, Reply, Request, Topic};
+use psst_e2e::{next_topic, on_key, topics};
+use psst_protocol::{Event, Level, Message, Reply, Request};
 
 fn on_backup(level: Level) -> Message {
-    let mut message = Message::new(level, "backup done");
-    message.key = Some("backup".into());
-    message
-}
-
-async fn next_topic(view: &mut ViewClient) -> Topic {
-    loop {
-        if let Event::Topic(topic) = view.next_event().await.unwrap() {
-            return topic;
-        }
-    }
-}
-
-async fn topics(view: &mut ViewClient) -> Vec<Topic> {
-    let Reply::Topics { topics } = view.request(Request::Topics).await.unwrap() else {
-        panic!("no topics")
-    };
-    topics
+    on_key(level, "backup")
 }
 
 #[tokio::test]

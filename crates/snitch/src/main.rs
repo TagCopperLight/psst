@@ -1,7 +1,5 @@
 mod command;
-mod containers;
 mod daemon;
-mod journal;
 mod schedule;
 mod settings;
 mod state;
@@ -36,6 +34,8 @@ enum Command {
         summary: String,
         #[command(flatten)]
         draft: Draft,
+        #[arg(long, help = "The topic, under the script's name; none makes a note")]
+        key: Option<String>,
         #[arg(long, help = "When the next message on the key should come, like 25h")]
         due_in: Option<SignedDuration>,
     },
@@ -44,6 +44,11 @@ enum Command {
         summary: String,
         #[command(flatten)]
         draft: Draft,
+        #[arg(
+            long,
+            help = "The topic, under the script's name: a newer question on it replaces this one"
+        )]
+        key: String,
         #[arg(long, help = "File holding the form, or - for stdin")]
         form: PathBuf,
         #[arg(long, help = "When the question stops counting, like 3d")]
@@ -51,18 +56,12 @@ enum Command {
         #[arg(long, help = "Wait for the outcome and print it as JSON")]
         wait: bool,
     },
-    #[command(about = "Report failed units and named programs from the systemd journal")]
-    Journal { settings: Option<PathBuf> },
-    #[command(about = "Report unhealthy, looping and out-of-memory Docker containers")]
-    Containers,
 }
 
 #[derive(clap::Args)]
 struct Draft {
     #[arg(long, default_value = "info")]
     level: Level,
-    #[arg(long, help = "The topic, under the script's name")]
-    key: Option<String>,
     #[arg(long, help = "File holding the body, or - for stdin")]
     body: Option<PathBuf>,
     #[arg(
@@ -74,9 +73,9 @@ struct Draft {
 }
 
 impl Draft {
-    async fn message(self, summary: String) -> Result<Message> {
+    async fn message(self, summary: String, key: Option<String>) -> Result<Message> {
         let mut message = Message::new(self.level, summary);
-        message.key = self.key;
+        message.key = key;
         if let Some(path) = self.body {
             message.body = Some(Body {
                 media_type: self.media_type,
@@ -109,9 +108,10 @@ async fn main() -> Result<()> {
         Command::Send {
             summary,
             draft,
+            key,
             due_in,
         } => {
-            let mut message = draft.message(summary).await?;
+            let mut message = draft.message(summary, key).await?;
             message.due = after(due_in);
             call(Call::Send { message }).await?;
             Ok(())
@@ -119,11 +119,12 @@ async fn main() -> Result<()> {
         Command::Ask {
             summary,
             draft,
+            key,
             form,
             expires_in,
             wait,
         } => {
-            let mut message = draft.message(summary).await?;
+            let mut message = draft.message(summary, Some(key)).await?;
             let mut form: Form =
                 serde_json::from_slice(&read(&form).await?).context("reading the form")?;
             form.expires = after(expires_in);
@@ -133,7 +134,5 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Journal { settings } => journal::run(settings).await,
-        Command::Containers => containers::run().await,
     }
 }

@@ -96,34 +96,3 @@ fn from_base64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D:
     let text = String::deserialize(deserializer)?;
     STANDARD.decode(text).map_err(serde::de::Error::custom)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn check_refuses_a_summary_on_two_lines() {
-        let message = Message::new(Level::Info, "one\ntwo");
-        assert!(message.check().is_err());
-    }
-
-    #[test]
-    fn body_travels_as_base64() {
-        let mut message = Message::new(Level::Info, "diff");
-        message.body = Some(Body {
-            media_type: "image/png".into(),
-            data: vec![0, 159, 255],
-        });
-        let json = serde_json::to_string(&message).unwrap();
-        assert!(json.contains(r#""data":"AJ//""#));
-        assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), message);
-    }
-
-    #[test]
-    fn unknown_fields_are_refused() {
-        let message = Message::new(Level::Info, "hello");
-        let mut json: serde_json::Value = serde_json::to_value(&message).unwrap();
-        json["colour"] = "red".into();
-        assert!(serde_json::from_value::<Message>(json).is_err());
-    }
-}

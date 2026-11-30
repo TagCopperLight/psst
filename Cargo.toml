@@ -18,6 +18,7 @@ psst-e2e = { path = "crates/e2e" }
 psst-protocol = { path = "crates/protocol" }
 psst-relay = { path = "crates/relay" }
 psst-server = { path = "crates/server" }
+snitch-script = { path = "crates/snitch-script" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 uuid = { version = "1.29.3", features = ["v7", "serde"] }

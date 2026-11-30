@@ -5,10 +5,7 @@ use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS runs (script TEXT PRIMARY KEY, last INTEGER NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS questions (id TEXT PRIMARY KEY, script TEXT NOT NULL) STRICT;
-";
+const SCHEMA: &str = include_str!("schema.sql");
 
 pub struct State {
     db: Connection,
