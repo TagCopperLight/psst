@@ -10,6 +10,6 @@ pub use keys::{PrivateKey, PublicKey, generate_key, parse_public_key, read_key};
 pub use message::{Body, Level, Message};
 pub use question::{Confirmation, End, Form, Item, Outcome};
 pub use signed::{Signable, Signed};
-pub use view::{Challenge, Record, Topic};
+pub use view::{Challenge, Record, Topic, random_token};
 
 pub const SERVER: &str = "server";

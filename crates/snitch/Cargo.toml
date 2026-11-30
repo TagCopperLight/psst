@@ -1,0 +1,28 @@
+[package]
+name = "psst-snitch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "snitch"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+jiff.workspace = true
+nix = { version = "0.32.0", features = ["user"] }
+psst-client.workspace = true
+psst-protocol.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "process", "io-util", "io-std", "fs"] }
+toml.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+psst-client.workspace = true
+psst-e2e.workspace = true
+tempfile.workspace = true

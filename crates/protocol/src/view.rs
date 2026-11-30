@@ -13,10 +13,8 @@ pub struct Challenge {
 
 impl Challenge {
     pub fn new() -> Self {
-        let mut nonce = [0; 32];
-        OsRng.fill_bytes(&mut nonce);
         Self {
-            nonce: STANDARD.encode(nonce),
+            nonce: random_token(),
         }
     }
 }
@@ -25,6 +23,12 @@ impl Default for Challenge {
     fn default() -> Self {
         Self::new()
     }
+}
+
+pub fn random_token() -> String {
+    let mut token = [0; 32];
+    OsRng.fill_bytes(&mut token);
+    STANDARD.encode(token)
 }
 
 impl Signable for Challenge {
