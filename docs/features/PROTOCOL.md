@@ -8,8 +8,8 @@ What sources, the server and views say to each other. Part of [PSST](../PSST.md)
 2. A message keeps the id and time its source gave it, so sending it twice never duplicates it and history stays in order.
 3. A topic's state is its latest message.
 4. Every question ends once, and its source learns how.
-5. The server keeps each outcome until its source, or the relay holding it for the source, confirms it.
-6. Only a source's private key makes a message the server takes as that source's, and only that key opens its outcomes. Whatever carries them in between needs no trust.
+5. The server keeps each outcome until its source confirms it.
+6. Only a source's private key makes a message the server takes as that source's, and only the server's private key makes an outcome its source takes. Whatever carries them in between needs no trust.
 
 ## Design
 
@@ -36,7 +36,7 @@ The messages a source sends under one key form a topic, and keys belong to their
 
 When a message carries a deadline and no message comes on its key by then, the server marks the topic overdue. A deadline comes from the source, which knows its own schedule. A job that never sent a first message has no deadline, so it goes unnoticed.
 
-Views can **acknowledge** a topic, to say it's been seen, and **forget** it. A forgotten topic leaves the views, keeps its history, and comes back with the next message on its key. Both are shared by every view.
+Views can **acknowledge** a topic, to say it's been seen, and **forget** it. The next message on an acknowledged key wakes the topic up, or, if the server's settings say so, only a message of a higher level than the one acknowledged. A forgotten topic leaves the views, keeps its history, and comes back with the next message on its key. Both are shared by every view.
 
 ### Questions
 
@@ -53,13 +53,13 @@ A source that doesn't wait for the answer ignores the outcomes it doesn't need. 
 
 ### Delivery
 
-A source, or the relay on its machine, opens a connection to the server and keeps it open. Messages go up through it, and the server sends outcomes down as soon as they exist. The receiver confirms each outcome, and the server sends it again on the next connection until it does, so a source may get the same outcome twice and drops it by the question's id. The relay keeps the outcomes it received until their source collects them.
+A source, or the relay on its machine, opens a connection to the server and keeps it open. Messages go up through it, and the server sends outcomes down as soon as they exist. The source confirms each outcome with its signature, and the server sends it again on the next connection until it does, so a source may get the same outcome twice and drops it by the question's id. The relay keeps each outcome until its source's confirmation passes through, so a program that collects an outcome without confirming it removes nothing.
 
 ### Keys
 
 Each source has an Ed25519 key pair. It keeps the private half, and the server's settings list the public half under the source's name.
 
 - **Messages** are signed by their source. The server drops a message whose signature doesn't match, and one whose id it already has, so a copied message sent again changes nothing.
-- **Outcomes** are signed by the server and encrypted for their source's public key. The relay hands them to any program that asks, and only the right source opens them.
+- **Outcomes** are signed by the server, and each source knows the server's public key. Anyone who gets an outcome can read it, but can't change it, and only its source's signed confirmation removes it.
 
 A relay therefore holds no secret and can't forge anything. Its queue still shows the content of the messages waiting in it, so only the relay's own user reads it.

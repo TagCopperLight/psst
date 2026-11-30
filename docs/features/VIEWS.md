@@ -30,10 +30,6 @@ The CLI on the server's machine is a view that's always there. It talks to the s
 
 The server is a source too, for what happens to it: a device added or removed, a message dropped for a bad signature. Every view sees these events, so a device added behind the user's back shows up like any other message.
 
-### Push
-
-Push is a view. It follows the feed and sends Web Push to the devices that subscribed, by its own rules: which levels ping, how often an open topic is reminded, what's snoozed. Another push view could follow other rules, without the server knowing.
-
 ## Choices
 
 - **View keys live in the database, source keys in the settings.** Devices come and go more often than sources, and a device being added is in the hand of whoever adds it.

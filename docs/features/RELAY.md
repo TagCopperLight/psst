@@ -13,6 +13,6 @@ The relay listens on a local socket, open to any program on the machine, since e
 
 It queues each message on disk until the server confirms it, so messages made offline arrive later, in order, with their own time. It keeps one connection to the server, whose address is its only setting.
 
-Outcomes the server sends wait in the relay until their source collects them. They're encrypted for their source, so the relay hands them to any program that asks.
+Outcomes the server sends wait in the relay until their source confirms them. They're signed by the server, so the relay hands them to any program that asks.
 
 Only the relay's own user reads its queue, since messages waiting there are in clear.

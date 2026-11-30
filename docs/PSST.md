@@ -31,7 +31,6 @@ flowchart LR
     end
     subgraph views["Views"]
         web["Web app"]
-        popups["Popups"]
         cli["CLI"]
     end
     sources -- "messages" --> relay["Relay"]
@@ -48,7 +47,7 @@ flowchart LR
 | File                             | What it covers                                     |
 | -------------------------------- | -------------------------------------------------- |
 | [PROTOCOL](features/PROTOCOL.md) | Messages, topics, questions and how they're delivered |
-| [VIEWS](features/VIEWS.md)       | What views get from the server, their keys, push      |
+| [VIEWS](features/VIEWS.md)       | What views get from the server and their keys         |
 | [RELAY](features/RELAY.md)       | Carrying a machine's messages and outcomes            |
 | [SNITCH](features/SNITCH.md)     | The journal, containers and question jobs             |
 | [SERVER](features/SERVER.md)     | Settings and stored data                              |
