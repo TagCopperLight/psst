@@ -1,0 +1,14 @@
+[package]
+name = "psst-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.23.1"
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ssh-key = { version = "0.6.7", default-features = false, features = ["ed25519", "std", "alloc", "getrandom"] }
+uuid.workspace = true
