@@ -95,3 +95,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Socket<S> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_wss_address_reaches_the_tls_handshake() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("wss://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        tokio::spawn(async move { drop(listener.accept().await) });
+        assert!(ClientSocket::connect(&address, "sources").await.is_err());
+    }
+}

@@ -8,8 +8,12 @@ license.workspace = true
 anyhow.workspace = true
 futures-util.workspace = true
 psst-protocol.workspace = true
+rustls = { workspace = true, features = ["ring"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
 uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
