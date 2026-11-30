@@ -20,7 +20,7 @@ A message has two parts. The server reads the first:
 - an **id** and a **time**, both set by the source;
 - a **level**: debug, info, warn or error;
 - a **key**, optional, which makes the message part of a topic;
-- a **deadline**, optional, for the next message on its key;
+- a **due** time, optional, by which the next message on its key should come;
 - a **form**, optional, which makes the message a question.
 
 The second part is for views only:
@@ -34,19 +34,19 @@ A view renders the types it knows, and shows other text as is and anything else 
 
 The messages a source sends under one key form a topic, and keys belong to their source. The topic's state is its latest message, so each message on a key describes the thing as it is now. A note that doesn't, such as "backup started", goes without a key.
 
-When a message carries a deadline and no message comes on its key by then, the server marks the topic overdue. A deadline comes from the source, which knows its own schedule. A job that never sent a first message has no deadline, so it goes unnoticed.
+When a message carries a due time and no message comes on its key by then, the server adds its own message to the topic, at error, saying since when it's had no news. The topic's state is still its latest message, so views treat it like any other error, and the server's signature shows where it came from. The source's next message on the key sets the state again. A due time comes from the source, which knows its own schedule. A key that never got a first message has none, so it goes unnoticed.
 
 Views can **acknowledge** a topic, to say it's been seen, and **forget** it. The next message on an acknowledged key wakes the topic up, or, if the server's settings say so, only a message of a higher level than the one acknowledged. A forgotten topic leaves the views, keeps its history, and comes back with the next message on its key. Both are shared by every view.
 
 ### Questions
 
-A form holds items, each with a label and a fixed list of choices. A question is answered whole: one choice per item, sent at once.
+A form holds items, each with a label and a fixed list of choices, and optionally an **expires** time, after which the question no longer counts. A question is answered whole: one choice per item, sent at once.
 
-A question can carry its own deadline. It ends once, in one of four ways, and the server tells its source which:
+A question ends once, in one of four ways, and the server tells its source which:
 
 - **answered**, with the choices;
 - **replaced** by a newer question on the same key;
-- **expired**, when its deadline passed;
+- **expired**, when its expires time passed;
 - **dismissed** by a view, or because its topic was forgotten.
 
 A source that doesn't wait for the answer ignores the outcomes it doesn't need. Acting on an answer doesn't change the topic: the source sends a new message once it has acted.

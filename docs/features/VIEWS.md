@@ -20,11 +20,11 @@ A view acts on the server with four actions: **acknowledge** or **forget** a top
 
 Each view has a key pair. The web app uses a passkey on each device, and the other views hold a key file. A view key either only reads, or also acts.
 
-A view that acts can add a device and remove one. The server keeps view keys in its database.
+A view that acts can add a device and remove one. The server keeps the keys of devices added this way in its database.
 
-### The built-in CLI
+### The CLI
 
-The CLI on the server's machine is a view that's always there. It talks to the server through a local socket, so being the server's user on its machine is its proof, and no view can remove it. It approves the first device, and gets access back if every device is lost. A CLI on another machine is an ordinary view with its own key.
+The CLI is a program of its own, with the server's address and its key file in its settings. The server's settings can also list view keys, usually the CLI's. Those views always act and no view removes them, so they approve the first device, and get access back once every device is lost.
 
 ### The server's own events
 
@@ -32,4 +32,4 @@ The server is a source too, for what happens to it: a device added or removed, a
 
 ## Choices
 
-- **View keys live in the database, source keys in the settings.** Devices come and go more often than sources, and a device being added is in the hand of whoever adds it.
+- **Views add devices, the settings add sources.** Devices come and go more often than sources, and a device being added is in the hand of whoever adds it. The settings keep only the views that must always work.

@@ -12,21 +12,21 @@ psst is a server that gathers the messages of apps, scripts and machines, and le
 
 ## Concepts
 
-- **Source**: anything that sends messages, such as an app, a script or a snitch.
+- **Source**: anything that sends messages, such as an app or a snitch.
 - **View**: anything that reads messages and answers them, such as the web app or the CLI.
 - **Level**: how important a message is: debug, info, warn or error.
 - **Topic**: one thing a source reports on under a key. Its latest message gives its state, and can say when the next one is due.
-- **Relay**: psst's service on each machine. It carries its sources' messages to the server, keeps them while the machine is offline, and holds answers until their source collects them.
-- **Snitch**: a source that speaks for programs that don't know psst. It turns their logs and container events into messages, and runs the scripts that ask questions for them.
+- **Relay**: psst's service on each machine. It carries its sources' messages to the server, keeps them while the machine is offline, and holds answers until their source confirms them.
+- **Snitch**: a source that speaks for programs that don't know psst. It runs the scripts its settings list, and they send messages, ask questions and get answers through it.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-    tools["Logs, containers"] -.-> snitch
+    tools["Journal, containers, other tools"] -.-> scripts["Scripts"]
+    scripts -- "snitch commands" --> snitch
     subgraph sources["Sources"]
         apps["Apps"]
-        scripts["Scripts"]
         snitch["Snitch"]
     end
     subgraph views["Views"]
@@ -49,5 +49,5 @@ flowchart LR
 | [PROTOCOL](features/PROTOCOL.md) | Messages, topics, questions and how they're delivered |
 | [VIEWS](features/VIEWS.md)       | What views get from the server and their keys         |
 | [RELAY](features/RELAY.md)       | Carrying a machine's messages and outcomes            |
-| [SNITCH](features/SNITCH.md)     | The journal, containers and question jobs             |
+| [SNITCH](features/SNITCH.md)     | The scripts it runs and how they talk to it           |
 | [SERVER](features/SERVER.md)     | Settings and stored data                              |

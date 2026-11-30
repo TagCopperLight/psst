@@ -1,45 +1,54 @@
 # Snitch
 
-The source that speaks for programs that don't know psst. It runs as root on each machine, with its own key, and sends through the relay. Part of [PSST](../PSST.md).
+The source that speaks for programs that don't know psst. It runs the scripts its settings list, and they talk to psst through it. It runs as root on each machine, with its own key, and sends through the relay. Part of [PSST](../PSST.md).
 
 ## Requirements
 
 1. A program reports through the snitch without a line of code for psst.
-2. A job sits in one place: when it runs, what it asks, and what it does with the answer.
-3. The snitch knows no tool: what's specific to one is a script its settings name.
-4. Only jobs ask questions, never logs.
+2. Only the scripts the snitch starts speak through it.
+3. A script sits in one place: what runs, as whom, when, and what handles its answers.
+4. A script touches only its own topics.
+5. The snitch knows no tool: what's specific to one is a script.
 
 ## Design
 
-### The journal
-
-The snitch follows the systemd journal and reports:
-
-- every unit that fails, at error, until the unit next succeeds;
-- entries from the programs its settings name, with the fields that make their key.
-
-The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A unit started by a timer gets its deadline from the timer's next run, plus a margin, so changing the timer moves the deadline.
-
-### Containers
-
-The snitch follows Docker's events. A container that turns unhealthy, restarts in a loop or runs out of memory sets its topic, keyed by its name, to error, and back to info once it's healthy.
-
-### Jobs
-
-A job asks a question on a schedule and acts on the answer:
+### Scripts
 
 ```toml
-[[job]]
+[[script]]
 name = "drift"
+user = "root"
 when = "weekly"
-ask = "/etc/psst/jobs/drift-ask"
-answer = "/etc/psst/jobs/drift-answer"
+run = "/etc/psst/scripts/drift"
+answer = "/etc/psst/scripts/drift-answer"
 ```
 
-`when` takes systemd's calendar syntax, and a run missed while the machine was off happens when the snitch starts. `ask` prints a form, which the snitch sends as a question on the job's name. When the outcome comes, the snitch runs `answer` with it on stdin. The next run replaces a question left unanswered.
+- `user` is required, so a script that runs as root always says so.
+- `when` takes systemd's calendar syntax, and a run missed while the machine was off happens when the snitch starts. A script without `when` runs all the time, and the snitch starts it again when it exits.
+- `answer` handles the outcomes of questions whose run has already exited.
 
-Mothership's weekly review, for example: `drift-ask` turns `mothership scan --json` into a form, and `drift-answer` turns the choices into `mothership review --answers`. Neither mothership nor the snitch knows the other.
+### Commands
+
+The snitch gives each run a secret, in an environment variable, that lives as long as the run. Scripts talk to the snitch with two commands, which pass the secret back:
+
+- `snitch send` sends a message;
+- `snitch ask` asks a question, and with `--wait`, waits for the outcome and prints it.
+
+The snitch refuses a command without a live secret, so a program it didn't start can't speak with its key. It puts the script's name in front of every key, so `drift` writes only under `drift/`.
+
+### Answers
+
+A run waiting with `--wait` gets its outcome. Otherwise the snitch runs `answer` with the outcome on stdin, as a run of its own, so the handler can `snitch send` what it did.
+
+### Scripts it ships
+
+Two scripts come with the snitch, and work like any other:
+
+- **journal** follows the systemd journal. It reports every unit that fails, at error, until the unit next succeeds, and the entries of the programs its own settings name. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A unit started by a timer gets its due time from the timer's next run, plus a margin, so changing the timer moves it.
+- **containers** follows Docker's events. A container that turns unhealthy, restarts in a loop or runs out of memory sets its topic to error, and back to info once it's healthy.
 
 ## Choices
 
-- **Jobs carry their schedule.** A job reads in one place, though the machine's timers could run it.
+- **The snitch starts its scripts.** A socket open to every program would let any of them speak with the snitch's key.
+- **The journal and containers are scripts.** The snitch stays free of any tool, and replacing them changes nothing else.
+- **Scripts carry their schedule.** A script reads in one place, though the machine's timers could run it.
