@@ -24,9 +24,18 @@ pub enum SourceDown {
         id: Uuid,
         reason: String,
     },
+    Queued {
+        signer: String,
+        id: Uuid,
+    },
     Confirmed {
         signer: String,
         question: Uuid,
+    },
+    Unconfirmed {
+        signer: String,
+        question: Uuid,
+        reason: String,
     },
     Outcome(Signed<Outcome>),
 }

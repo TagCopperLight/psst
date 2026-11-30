@@ -3,6 +3,7 @@ use std::marker::PhantomData;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use ssh_key::{HashAlg, PrivateKey, PublicKey, SshSig};
+use uuid::Uuid;
 
 use crate::Message;
 
@@ -43,6 +44,19 @@ impl<T: Signable> Signed<T> {
             sig: sig.to_string(),
             kind: PhantomData,
         })
+    }
+
+    pub fn peek(&self) -> Result<T> {
+        serde_json::from_str(&self.payload).context("unreadable payload")
+    }
+
+    pub fn peek_uuid(&self, field: &str) -> Result<Uuid> {
+        let value: serde_json::Value =
+            serde_json::from_str(&self.payload).context("unreadable payload")?;
+        let text = value[field]
+            .as_str()
+            .with_context(|| format!("a payload without {field}"))?;
+        Ok(text.parse()?)
     }
 
     pub fn open(&self, key: &PublicKey) -> Result<T> {

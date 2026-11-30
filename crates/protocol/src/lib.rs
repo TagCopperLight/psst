@@ -11,3 +11,5 @@ pub use message::{Body, Level, Message};
 pub use question::{Confirmation, End, Form, Item, Outcome};
 pub use signed::{Signable, Signed};
 pub use view::{Challenge, Record, Topic};
+
+pub const SERVER: &str = "server";

@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 psst-client.workspace = true
 psst-protocol.workspace = true
+psst-relay.workspace = true
 psst-server.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }

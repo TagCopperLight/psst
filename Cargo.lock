@@ -1152,6 +1152,7 @@ dependencies = [
  "jiff",
  "psst-client",
  "psst-protocol",
+ "psst-relay",
  "psst-server",
  "tempfile",
  "tokio",
@@ -1170,6 +1171,21 @@ dependencies = [
  "serde_json",
  "ssh-key",
  "strum",
+ "uuid",
+]
+
+[[package]]
+name = "psst-relay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "psst-client",
+ "psst-protocol",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
  "uuid",
 ]
 

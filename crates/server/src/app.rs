@@ -54,7 +54,8 @@ impl App {
     }
 
     pub fn receive(&self, signed: Signed<Message>) -> Result<SourceDown> {
-        let id = payload_uuid(&signed.payload, "id")
+        let id = signed
+            .peek_uuid("id")
             .inspect_err(|error| self.record_drop(&signed.signer, &format!("{error:#}")))?;
         let message = match self.verify(&signed) {
             Ok(message) => message,
@@ -97,7 +98,7 @@ impl App {
     }
 
     pub fn confirm(&self, signed: Signed<Confirmation>) -> Result<SourceDown> {
-        let question = payload_uuid(&signed.payload, "question")?;
+        let question = signed.peek_uuid("question")?;
         let confirmed = self
             .sources
             .get(&signed.signer)
@@ -112,9 +113,9 @@ impl App {
                     question,
                 }
             }
-            Err(error) => SourceDown::Refused {
+            Err(error) => SourceDown::Unconfirmed {
                 signer: signed.signer,
-                id: question,
+                question,
                 reason: format!("{error:#}"),
             },
         };
@@ -289,12 +290,4 @@ fn no_topic(source: &str, key: &str) -> Reply {
 
 fn no_question(source: &str, question: Uuid) -> Reply {
     failed(format!("no open question {question} from {source:?}"))
-}
-
-fn payload_uuid(payload: &str, field: &str) -> Result<Uuid> {
-    let value: serde_json::Value = serde_json::from_str(payload).context("unreadable payload")?;
-    let text = value[field]
-        .as_str()
-        .with_context(|| format!("a payload without {field}"))?;
-    Ok(text.parse()?)
 }

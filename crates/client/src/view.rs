@@ -3,17 +3,17 @@ use std::collections::VecDeque;
 use anyhow::{Result, bail};
 use psst_protocol::{Event, PrivateKey, Reply, Request, Signed, ViewDown, ViewUp};
 
-use crate::socket::Socket;
+use crate::socket::ClientSocket;
 
 pub struct ViewClient {
-    socket: Socket,
+    socket: ClientSocket,
     next_id: u64,
     events: VecDeque<Event>,
 }
 
 impl ViewClient {
     pub async fn connect(server: &str, name: &str, key: &PrivateKey) -> Result<Self> {
-        let mut socket = Socket::connect(server, "views").await?;
+        let mut socket = ClientSocket::connect(server, "views").await?;
         let ViewDown::Challenge(challenge) = socket.receive().await? else {
             bail!("the server sent no challenge");
         };

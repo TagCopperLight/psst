@@ -111,3 +111,22 @@ async fn a_source_only_trusts_outcomes_the_server_signed() {
     server.view().await.request(dismiss).await.unwrap();
     assert!(source.next_outcome().await.is_err());
 }
+
+#[tokio::test]
+async fn a_forged_confirmation_removes_nothing() {
+    let server = psst_e2e::start().await;
+    let mut source = server.source().await;
+    let asked = question(None);
+    source.send(&asked).await.unwrap();
+    let dismiss = Request::Dismiss {
+        source: "laptop".into(),
+        question: asked.id,
+    };
+    server.view().await.request(dismiss).await.unwrap();
+
+    let mut forger = server.source_as("laptop", &server.stranger).await;
+    assert!(forger.confirm(asked.id).await.is_err());
+    let mut later = server.source().await;
+    later.subscribe().await.unwrap();
+    assert_eq!(later.next_outcome().await.unwrap().question, asked.id);
+}

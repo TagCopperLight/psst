@@ -1,10 +1,14 @@
-use std::path::PathBuf;
+use std::{
+    net::{SocketAddr, TcpListener as StdListener},
+    path::PathBuf,
+};
 
 use psst_client::{SourceClient, ViewClient};
 use psst_protocol::{PrivateKey, PublicKey, generate_key};
+use psst_relay::Relay;
 use psst_server::Settings;
 use tempfile::TempDir;
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, task::JoinHandle};
 
 pub struct TestServer {
     pub url: String,
@@ -14,6 +18,13 @@ pub struct TestServer {
     pub cli: PrivateKey,
     pub cli_key: PathBuf,
     pub server_key: PublicKey,
+    address: SocketAddr,
+    settings: PathBuf,
+}
+
+pub struct TestRelay {
+    pub address: String,
+    task: JoinHandle<()>,
 }
 
 pub async fn start() -> TestServer {
@@ -21,6 +32,12 @@ pub async fn start() -> TestServer {
 }
 
 pub async fn start_with(settings: &str) -> TestServer {
+    let server = offline(settings);
+    server.go_online().await;
+    server
+}
+
+pub fn offline(settings: &str) -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let key = |name: &str| generate_key(&dir.path().join(name)).unwrap();
     let (laptop, stranger, cli) = (key("laptop.key"), key("stranger.key"), key("cli.key"));
@@ -35,29 +52,40 @@ pub async fn start_with(settings: &str) -> TestServer {
         public(&cli),
     );
     std::fs::write(&path, text).unwrap();
-    let settings = Settings::read(&path).unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("ws://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { psst_server::serve(settings, listener).await.unwrap() });
-    let cli_key = dir.path().join("cli.key");
+    let address = StdListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
     TestServer {
-        url,
+        url: format!("ws://{address}"),
+        cli_key: dir.path().join("cli.key"),
         dir,
         laptop,
         stranger,
         cli,
-        cli_key,
         server_key,
+        address,
+        settings: path,
     }
 }
 
 impl TestServer {
+    pub async fn go_online(&self) {
+        let settings = Settings::read(&self.settings).unwrap();
+        let listener = TcpListener::bind(self.address).await.unwrap();
+        tokio::spawn(async move { psst_server::serve(settings, listener).await.unwrap() });
+    }
+
     pub async fn source(&self) -> SourceClient {
         self.source_as("laptop", &self.laptop).await
     }
 
     pub async fn source_as(&self, name: &str, key: &PrivateKey) -> SourceClient {
-        SourceClient::connect(&self.url, name, key.clone(), self.server_key.clone())
+        self.source_at(&self.url, name, key).await
+    }
+
+    pub async fn source_at(&self, address: &str, name: &str, key: &PrivateKey) -> SourceClient {
+        SourceClient::connect(address, name, key.clone(), self.server_key.clone())
             .await
             .unwrap()
     }
@@ -66,5 +94,26 @@ impl TestServer {
         ViewClient::connect(&self.url, "cli", &self.cli)
             .await
             .unwrap()
+    }
+
+    pub fn relay(&self) -> TestRelay {
+        let socket = self.dir.path().join("relay.sock");
+        let settings = psst_relay::Settings {
+            server: self.url.clone(),
+            socket: socket.clone(),
+            state: self.dir.path().join("relay"),
+        };
+        let relay = Relay::bind(settings).unwrap();
+        let task = tokio::spawn(async move { relay.run().await.unwrap() });
+        TestRelay {
+            address: format!("unix:{}", socket.display()),
+            task,
+        }
+    }
+}
+
+impl TestRelay {
+    pub fn stop(self) {
+        self.task.abort();
     }
 }

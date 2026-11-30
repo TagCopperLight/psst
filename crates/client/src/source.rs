@@ -6,10 +6,10 @@ use psst_protocol::{
 };
 use uuid::Uuid;
 
-use crate::socket::Socket;
+use crate::socket::ClientSocket;
 
 pub struct SourceClient {
-    socket: Socket,
+    socket: ClientSocket,
     name: String,
     key: PrivateKey,
     server_key: PublicKey,
@@ -23,7 +23,7 @@ impl SourceClient {
         key: PrivateKey,
         server_key: PublicKey,
     ) -> Result<Self> {
-        let socket = Socket::connect(server, "sources").await?;
+        let socket = ClientSocket::connect(server, "sources").await?;
         Ok(Self {
             socket,
             name: name.into(),
@@ -64,7 +64,12 @@ impl SourceClient {
             SourceDown::Confirmed {
                 question: confirmed,
                 ..
-            } if confirmed == question => Ok(()),
+            }
+            | SourceDown::Queued { id: confirmed, .. }
+                if confirmed == question =>
+            {
+                Ok(())
+            }
             other => bail!("the server didn't confirm {question}: {other:?}"),
         }
     }

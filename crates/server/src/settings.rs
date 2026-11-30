@@ -1,10 +1,8 @@
 use std::{collections::HashMap, net::SocketAddr, path::Path, path::PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use psst_protocol::{Level, PublicKey, parse_public_key};
+use psst_protocol::{Level, PublicKey, SERVER, parse_public_key};
 use serde::Deserialize;
-
-pub const SERVER: &str = "server";
 
 pub struct Settings {
     pub listen: SocketAddr,

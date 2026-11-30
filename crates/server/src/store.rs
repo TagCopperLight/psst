@@ -2,11 +2,13 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
-use psst_protocol::{End, Form, Level, Message, Outcome, PrivateKey, Record, Signed, Topic};
+use psst_protocol::{
+    End, Form, Level, Message, Outcome, PrivateKey, Record, SERVER, Signed, Topic,
+};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use uuid::Uuid;
 
-use crate::settings::{SERVER, Wake};
+use crate::settings::Wake;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS messages (
