@@ -1,0 +1,34 @@
+import unittest
+
+from journal import UNIT_FAILED, UNIT_STARTED, UNIT_SUCCEEDED, Journal, level
+
+
+def journal() -> Journal:
+    return Journal({"restic": ["REPO"]}, set())
+
+
+class JournalTest(unittest.TestCase):
+    def test_a_failed_unit_stays_an_error_until_it_succeeds(self):
+        reader = journal()
+        failed = {"UNIT": "backup.service", "MESSAGE_ID": UNIT_FAILED, "UNIT_RESULT": "exit-code"}
+        report, unit = reader.read(failed)
+        self.assertEqual((report.level, report.key, unit), ("error", "units/backup.service", "backup.service"))
+        self.assertIsNone(reader.read({"UNIT": "other.service", "MESSAGE_ID": UNIT_SUCCEEDED}))
+        back = {"UNIT": "backup.service", "MESSAGE_ID": UNIT_STARTED, "JOB_RESULT": "done"}
+        self.assertEqual(reader.read(back)[0].level, "info")
+        self.assertIsNone(reader.read(back))
+
+    def test_named_programs_report_with_their_key_fields(self):
+        entry = {"SYSLOG_IDENTIFIER": "restic", "PRIORITY": "4", "REPO": "nas", "MESSAGE": "slow\nmore"}
+        report, unit = journal().read(entry)
+        self.assertEqual((report.level, report.summary, report.key), ("warn", "slow", "restic/nas"))
+        self.assertEqual((report.body, unit), ("slow\nmore", None))
+        self.assertIsNone(journal().read({"SYSLOG_IDENTIFIER": "sshd", "MESSAGE": "hi"}))
+
+    def test_a_message_in_bytes_is_decoded(self):
+        entry = {"SYSLOG_IDENTIFIER": "restic", "REPO": "nas", "MESSAGE": list(b"done")}
+        self.assertEqual(journal().read(entry)[0].summary, "done")
+
+    def test_journal_priorities_become_levels(self):
+        levels = [level(p) for p in ["7", "6", "5", "4", "3", "0", None]]
+        self.assertEqual(levels, ["debug", "info", "info", "warn", "error", "error", "info"])

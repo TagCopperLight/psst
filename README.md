@@ -17,7 +17,7 @@ docker compose up -d
 
 The server prints its own public key when it starts; sources need it.
 
-On each machine, `psst-relay` carries messages to the server, and `snitch serve` runs your scripts, such as `snitch-journal` and `snitch-containers`. Read and answer with the CLI:
+Each release holds the `psst-relay`, `snitch` and `psst` binaries with their SHA256 sums, and the server's image on ghcr.io. On each machine, put the binaries in `/usr/local/bin` and enable the units in `systemd/`: `psst-relay` carries messages to the server, and `snitch` runs the scripts listed in `/etc/psst/snitch.toml`, such as the ones in `scripts/` (Python, next to `snitch.py`). Read and answer with the CLI:
 
 ```sh
 psst topics

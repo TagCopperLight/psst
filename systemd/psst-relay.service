@@ -1,0 +1,15 @@
+[Unit]
+Description=psst relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/psst-relay /etc/psst/relay.toml
+DynamicUser=yes
+RuntimeDirectory=psst
+RuntimeDirectoryMode=0755
+StateDirectory=psst-relay
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

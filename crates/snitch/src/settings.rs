@@ -53,7 +53,7 @@ fn default_server() -> String {
 }
 
 fn default_socket() -> PathBuf {
-    "/run/psst/snitch.sock".into()
+    "/run/psst-snitch/snitch.sock".into()
 }
 
 fn default_state() -> PathBuf {

@@ -46,10 +46,10 @@ A run waiting with `--wait` gets its outcome. Otherwise the snitch runs `answer`
 
 ### Scripts it ships
 
-Two scripts come with the snitch, as their own programs, and speak through `snitch send` like any other:
+Two scripts come in the repo's `scripts/` folder, in Python, for convenience: a machine copies the ones it wants next to its own, and they speak through `snitch send` like any other.
 
-- **snitch-journal** follows the systemd journal. It reports every system unit that fails, at error, until the unit next succeeds, so only failing units get a topic. At start it reports the units already failed; entries written while it wasn't running are missed. It also reports the entries of the programs its own settings name. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A failed unit started by a timer gets its due time from the timer's next run, plus an hour, so changing the timer moves it.
-- **snitch-containers** follows Docker's events. A container that turns unhealthy, runs out of memory, or exits three times within five minutes sets its topic to error. It goes back to info once it's healthy, or once it has stayed up five minutes.
+- **journal.py** follows the systemd journal. It reports every system unit that fails, at error, until the unit next succeeds, so only failing units get a topic. At start it reports the units already failed; entries written while it wasn't running are missed. It also reports the entries of the programs its own settings name. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A failed unit started by a timer gets its due time from the timer's next run, plus an hour, so changing the timer moves it.
+- **containers.py** follows Docker's events. A container that turns unhealthy, runs out of memory, or exits three times within five minutes sets its topic to error. It goes back to info once it's healthy, or once it has stayed up five minutes.
 
 ## Choices
 

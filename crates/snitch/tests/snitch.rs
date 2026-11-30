@@ -2,9 +2,8 @@ use std::{
     os::unix::process::CommandExt, path::Path, process::Command as Blocking, time::Duration,
 };
 
-use psst_client::ViewClient;
-use psst_e2e::TestServer;
-use psst_protocol::{Message, Reply, Request};
+use psst_e2e::{TestServer, messages};
+use psst_protocol::{Reply, Request};
 use tokio::process::Command;
 
 const FORM: &str = r#"{"items":[{"label":"apply","choices":["yes","no"]}]}"#;
@@ -71,16 +70,6 @@ async fn eventually<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
     panic!("never happened");
 }
 
-async fn messages(view: &mut ViewClient, request: Request) -> Vec<Message> {
-    let Reply::Messages { messages } = view.request(request).await.unwrap() else {
-        panic!()
-    };
-    messages
-        .iter()
-        .map(|record| record.message().unwrap())
-        .collect()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn scripts_report_and_ask_under_their_own_name() {
     let server = psst_e2e::start().await;
@@ -88,6 +77,14 @@ async fn scripts_report_and_ask_under_their_own_name() {
     std::fs::create_dir(&out).unwrap();
     let scripts = [
         script("hello", "snitch send --key greet 'hello from a script'; exec sleep 600", None),
+        script(
+            "python",
+            &format!(
+                "PYTHONPATH={} python3 -c \"from snitch import Report, send; send(Report('warn', 'disk', 'disk full', body='sda1'))\"; exec sleep 600",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts").display()
+            ),
+            None,
+        ),
         script(
             "drift",
             &format!("echo '{FORM}' | snitch ask --form - --key hosts --wait 'apply drift?' > {}/waited.json; exec sleep 600", out.display()),
@@ -111,6 +108,18 @@ async fn scripts_report_and_ask_under_their_own_name() {
     };
     let hello = eventually(async || messages(&mut view, history.clone()).await.pop()).await;
     assert_eq!(hello.summary, "hello from a script");
+    let history = Request::History {
+        source: "laptop".into(),
+        key: Some("python/disk".into()),
+        before: None,
+        limit: 5,
+    };
+    let disk = eventually(async || messages(&mut view, history.clone()).await.pop()).await;
+    assert_eq!(
+        (disk.level, disk.summary.as_str()),
+        (psst_protocol::Level::Warn, "disk full")
+    );
+    assert_eq!(disk.body.unwrap().data, b"sda1");
 
     let questions = eventually(async || {
         let open = messages(&mut view, Request::Questions).await;

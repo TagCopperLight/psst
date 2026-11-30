@@ -1,0 +1,14 @@
+[Unit]
+Description=psst snitch
+Wants=psst-relay.service
+After=psst-relay.service
+
+[Service]
+ExecStart=/usr/local/bin/snitch serve /etc/psst/snitch.toml
+RuntimeDirectory=psst-snitch
+RuntimeDirectoryMode=0755
+StateDirectory=psst-snitch
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

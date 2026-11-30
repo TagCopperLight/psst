@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
 
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
@@ -11,7 +12,7 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -19,3 +20,12 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: ./ci.sh
+      - run: cargo build --release --locked -p psst-relay -p psst-snitch -p psst-cli
+      - uses: actions/upload-artifact@v7
+        with:
+          name: psst-x86_64
+          path: |
+            target/release/psst-relay
+            target/release/snitch
+            target/release/psst
+          if-no-files-found: error
