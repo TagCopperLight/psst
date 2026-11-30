@@ -6,17 +6,18 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use jiff::Timestamp;
 use psst_protocol::{
-    Challenge, Event, Level, Message, PrivateKey, PublicKey, Reply, Request, Signed, SourceDown,
-    generate_key, read_key,
+    Challenge, Confirmation, End, Event, Level, Message, Outcome, PublicKey, Reply, Request,
+    Signed, SourceDown, generate_key, read_key,
 };
 use tokio::{
     sync::{Notify, broadcast},
     time::sleep,
 };
+use uuid::Uuid;
 
 use crate::{
-    settings::{SERVER, Settings},
-    store::{Added, Store},
+    settings::Settings,
+    store::{Added, Ended, Forgotten, Store},
 };
 
 const FEED_BUFFER: usize = 1024;
@@ -25,9 +26,9 @@ pub struct App {
     store: Mutex<Store>,
     sources: HashMap<String, PublicKey>,
     views: HashMap<String, PublicKey>,
-    key: PrivateKey,
-    due_changed: Notify,
+    clock_changed: Notify,
     feed: broadcast::Sender<Event>,
+    outcomes: broadcast::Sender<Ended>,
 }
 
 impl App {
@@ -40,51 +41,88 @@ impl App {
         } else {
             generate_key(&key_path)?
         };
+        eprintln!("psst server key: {}", key.public_key().to_openssh()?);
+        let store = Store::open(&settings.data.join("psst.db"), settings.wake, key)?;
         Ok(Self {
-            store: Mutex::new(Store::open(&settings.data.join("psst.db"), settings.wake)?),
+            store: Mutex::new(store),
             sources: settings.sources,
             views: settings.views,
-            key,
-            due_changed: Notify::new(),
+            clock_changed: Notify::new(),
             feed: broadcast::channel(FEED_BUFFER).0,
+            outcomes: broadcast::channel(FEED_BUFFER).0,
         })
     }
 
     pub fn receive(&self, signed: Signed<Message>) -> Result<SourceDown> {
-        let id = payload_id(&signed.payload)
+        let id = payload_uuid(&signed.payload, "id")
             .inspect_err(|error| self.record_drop(&signed.signer, &format!("{error:#}")))?;
-        let refused = |reason: String| {
-            self.record_drop(&signed.signer, &format!("message {id}: {reason}"));
-            Ok(SourceDown::Refused {
-                signer: signed.signer.clone(),
-                id,
-                reason,
-            })
-        };
-        let Some(source_key) = self.sources.get(&signed.signer) else {
-            return refused("unknown source".into());
-        };
-        let message = match signed
-            .open(source_key)
-            .and_then(|message| message.check().map(|()| message))
-        {
+        let message = match self.verify(&signed) {
             Ok(message) => message,
-            Err(error) => return refused(format!("{error:#}")),
+            Err(reason) => {
+                self.record_drop(&signed.signer, &format!("message {id}: {reason}"));
+                return Ok(SourceDown::Refused {
+                    signer: signed.signer,
+                    id,
+                    reason,
+                });
+            }
         };
         let added = self.store().add(&signed.signer, &message, &signed)?;
-        if let Some(Added { record, topic }) = added {
+        if let Some(Added {
+            record,
+            topic,
+            ended,
+        }) = added
+        {
             self.publish(Event::Message(record));
             if let Some(topic) = topic {
                 self.publish(Event::Topic(topic));
             }
-            if message.due.is_some() {
-                self.due_changed.notify_one();
+            self.publish_ended(ended);
+            if message.due.is_some() || message.form.as_ref().is_some_and(|f| f.expires.is_some()) {
+                self.clock_changed.notify_one();
             }
         }
         Ok(SourceDown::Received {
             signer: signed.signer,
             id,
         })
+    }
+
+    fn verify(&self, signed: &Signed<Message>) -> Result<Message, String> {
+        let key = self.sources.get(&signed.signer).ok_or("unknown source")?;
+        let message = signed.open(key).map_err(|error| format!("{error:#}"))?;
+        message.check().map_err(|error| format!("{error:#}"))?;
+        Ok(message)
+    }
+
+    pub fn confirm(&self, signed: Signed<Confirmation>) -> Result<SourceDown> {
+        let question = payload_uuid(&signed.payload, "question")?;
+        let confirmed = self
+            .sources
+            .get(&signed.signer)
+            .context("unknown source")
+            .and_then(|key| signed.open(key));
+        let reply = match confirmed {
+            Ok(confirmation) => {
+                self.store()
+                    .confirm(&signed.signer, confirmation.question)?;
+                SourceDown::Confirmed {
+                    signer: signed.signer,
+                    question,
+                }
+            }
+            Err(error) => SourceDown::Refused {
+                signer: signed.signer,
+                id: question,
+                reason: format!("{error:#}"),
+            },
+        };
+        Ok(reply)
+    }
+
+    pub fn unconfirmed(&self, source: &str) -> Result<Vec<Signed<Outcome>>> {
+        self.store().unconfirmed(source)
     }
 
     pub fn log_in(&self, challenge: &Challenge, login: &Signed<Challenge>) -> Result<()> {
@@ -110,6 +148,9 @@ impl App {
             Request::Topics => Reply::Topics {
                 topics: store.topics()?,
             },
+            Request::Questions => Reply::Messages {
+                messages: store.questions()?,
+            },
             Request::History {
                 source,
                 key,
@@ -120,36 +161,72 @@ impl App {
             },
             Request::Search { query, limit } => match store.search(&query, limit) {
                 Ok(messages) => Reply::Messages { messages },
-                Err(error) => Reply::Failed {
-                    reason: format!("{error:#}"),
-                },
+                Err(error) => failed(format!("{error:#}")),
             },
-            Request::Acknowledge { source, key } => {
-                self.changed(store.acknowledge(&source, &key)?, &source, &key)
+            Request::Acknowledge { source, key } => match store.acknowledge(&source, &key)? {
+                Some(topic) => {
+                    self.publish(Event::Topic(topic));
+                    Reply::Done
+                }
+                None => no_topic(&source, &key),
+            },
+            Request::Forget { source, key } => match store.forget(&source, &key)? {
+                Some(Forgotten { topic, ended }) => {
+                    self.publish(Event::Topic(topic));
+                    self.publish_ended(ended);
+                    Reply::Done
+                }
+                None => no_topic(&source, &key),
+            },
+            Request::Answer {
+                source,
+                question,
+                choices,
+            } => {
+                let Some(form) = store.open_question(&source, question)? else {
+                    return Ok(no_question(&source, question));
+                };
+                if let Err(error) = form.check_answer(&choices) {
+                    return Ok(failed(format!("{error:#}")));
+                }
+                let ended = store.end(&source, question, End::Answered { choices })?;
+                self.publish_ended(ended.into_iter().collect());
+                Reply::Done
             }
-            Request::Forget { source, key } => {
-                self.changed(store.forget(&source, &key)?, &source, &key)
+            Request::Dismiss { source, question } => {
+                match store.end(&source, question, End::Dismissed)? {
+                    Some(ended) => {
+                        self.publish_ended(vec![ended]);
+                        Reply::Done
+                    }
+                    None => no_question(&source, question),
+                }
             }
         })
     }
 
-    fn changed(&self, topic: Option<psst_protocol::Topic>, source: &str, key: &str) -> Reply {
-        let Some(topic) = topic else {
-            return Reply::Failed {
-                reason: format!("no topic {key:?} from {source:?}"),
-            };
-        };
-        self.publish(Event::Topic(topic));
-        Reply::Done
+    pub fn feed(&self) -> broadcast::Receiver<Event> {
+        self.feed.subscribe()
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.feed.subscribe()
+    pub fn outcomes(&self) -> broadcast::Receiver<Ended> {
+        self.outcomes.subscribe()
     }
 
     fn publish(&self, event: Event) {
         if self.feed.receiver_count() > 0 {
             self.feed.send(event).expect("the feed has a receiver");
+        }
+    }
+
+    fn publish_ended(&self, ended: Vec<Ended>) {
+        for ended in ended {
+            self.publish(Event::Outcome(ended.outcome.clone()));
+            if self.outcomes.receiver_count() > 0 {
+                self.outcomes
+                    .send(ended)
+                    .expect("the outcomes have a receiver");
+            }
         }
     }
 
@@ -161,46 +238,37 @@ impl App {
     }
 
     fn record_or_log(&self, message: Message) {
-        if let Err(error) = self.record(&message) {
-            eprintln!("could not record {:?}: {error:#}", message.summary);
+        let recorded = self.store().record_event(&message);
+        match recorded {
+            Ok(Some(record)) => self.publish(Event::Message(record)),
+            Ok(None) => {}
+            Err(error) => eprintln!("could not record {:?}: {error:#}", message.summary),
         }
     }
 
-    fn record(&self, message: &Message) -> Result<()> {
-        let signed = Signed::sign(SERVER, &self.key, message)?;
-        if let Some(Added { record, .. }) = self.store().add(SERVER, message, &signed)? {
-            self.publish(Event::Message(record));
-        }
-        Ok(())
-    }
-
-    pub async fn watch_due(&self) -> Result<()> {
+    pub async fn watch_clock(&self) -> Result<()> {
         loop {
-            let changed = self.due_changed.notified();
-            let Some(due) = self.store().next_due()? else {
+            let changed = self.clock_changed.notified();
+            let Some(next) = self.store().next_wake()? else {
                 changed.await;
                 continue;
             };
-            let wait = std::time::Duration::try_from(due.duration_since(Timestamp::now()))
+            let wait = std::time::Duration::try_from(next.duration_since(Timestamp::now()))
                 .unwrap_or_default();
             tokio::select! {
-                () = sleep(wait) => self.mark_overdue(Timestamp::now())?,
+                () = sleep(wait) => self.tick(Timestamp::now())?,
                 () = changed => {}
             }
         }
     }
 
-    fn mark_overdue(&self, now: Timestamp) -> Result<()> {
+    fn tick(&self, now: Timestamp) -> Result<()> {
         let mut store = self.store();
-        for overdue in store.overdue(now)? {
-            let since = overdue.since.strftime("%Y-%m-%d %H:%M UTC");
-            let mut message = Message::new(Level::Error, format!("No news since {since}"));
-            message.key = Some(overdue.key);
-            let signed = Signed::sign(SERVER, &self.key, &message)?;
-            let (record, topic) = store.add_overdue(&overdue.source, &message, &signed)?;
+        for (record, topic) in store.mark_overdue(now)? {
             self.publish(Event::Message(record));
             self.publish(Event::Topic(topic));
         }
+        self.publish_ended(store.expire(now)?);
         Ok(())
     }
 
@@ -211,12 +279,22 @@ impl App {
     }
 }
 
-fn payload_id(payload: &str) -> Result<uuid::Uuid> {
-    #[derive(serde::Deserialize)]
-    struct Id {
-        id: uuid::Uuid,
-    }
-    Ok(serde_json::from_str::<Id>(payload)
-        .context("a payload without an id")?
-        .id)
+fn failed(reason: String) -> Reply {
+    Reply::Failed { reason }
+}
+
+fn no_topic(source: &str, key: &str) -> Reply {
+    failed(format!("no topic {key:?} from {source:?}"))
+}
+
+fn no_question(source: &str, question: Uuid) -> Reply {
+    failed(format!("no open question {question} from {source:?}"))
+}
+
+fn payload_uuid(payload: &str, field: &str) -> Result<Uuid> {
+    let value: serde_json::Value = serde_json::from_str(payload).context("unreadable payload")?;
+    let text = value[field]
+        .as_str()
+        .with_context(|| format!("a payload without {field}"))?;
+    Ok(text.parse()?)
 }

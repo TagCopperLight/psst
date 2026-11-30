@@ -14,6 +14,6 @@ pub async fn serve(settings: Settings, listener: TcpListener) -> Result<()> {
     let app = Arc::new(app::App::open(settings)?);
     tokio::select! {
         served = axum::serve(listener, ws::router(app.clone())) => served.context("serving"),
-        watched = app.watch_due() => watched,
+        watched = app.watch_clock() => watched,
     }
 }

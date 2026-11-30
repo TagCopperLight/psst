@@ -4,6 +4,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
+use crate::Form;
+
 #[derive(
     Serialize,
     Deserialize,
@@ -37,6 +39,8 @@ pub struct Message {
     pub key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<Form>,
     pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Body>,
@@ -59,6 +63,7 @@ impl Message {
             level,
             key: None,
             due: None,
+            form: None,
             summary: summary.into(),
             body: None,
         }
@@ -72,6 +77,9 @@ impl Message {
         );
         if let Some(key) = &self.key {
             ensure!(!key.is_empty(), "the key is empty");
+        }
+        if let Some(form) = &self.form {
+            form.check()?;
         }
         if let Some(body) = &self.body {
             ensure!(!body.media_type.is_empty(), "the body has no type");

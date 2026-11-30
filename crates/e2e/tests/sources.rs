@@ -1,5 +1,4 @@
 use futures_util::{SinkExt, StreamExt};
-use psst_client::SourceClient;
 use psst_protocol::{Level, Message, SourceDown};
 use tokio_tungstenite::{
     connect_async,
@@ -28,16 +27,12 @@ async fn refuses_forged_and_unknown_sources() {
         id: message.id,
         reason: reason.into(),
     };
-    let mut forger = SourceClient::connect(&server.url, "laptop", server.stranger.clone())
-        .await
-        .unwrap();
+    let mut forger = server.source_as("laptop", &server.stranger).await;
     assert_eq!(
         forger.send(&message).await.unwrap(),
         refused("laptop", "bad signature: public key is incorrect")
     );
-    let mut stranger = SourceClient::connect(&server.url, "stranger", server.stranger.clone())
-        .await
-        .unwrap();
+    let mut stranger = server.source_as("stranger", &server.stranger).await;
     assert_eq!(
         stranger.send(&message).await.unwrap(),
         refused("stranger", "unknown source")

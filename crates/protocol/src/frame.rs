@@ -2,12 +2,14 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Challenge, Message, Record, Signed, Topic};
+use crate::{Challenge, Confirmation, Message, Outcome, Record, Signed, Topic};
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SourceUp {
     Message(Signed<Message>),
+    Subscribe { sources: Vec<String> },
+    Confirm(Signed<Confirmation>),
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -22,6 +24,11 @@ pub enum SourceDown {
         id: Uuid,
         reason: String,
     },
+    Confirmed {
+        signer: String,
+        question: Uuid,
+    },
+    Outcome(Signed<Outcome>),
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -44,6 +51,7 @@ pub enum ViewDown {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Topics,
+    Questions,
     History {
         source: String,
         key: Option<String>,
@@ -62,6 +70,15 @@ pub enum Request {
         source: String,
         key: String,
     },
+    Answer {
+        source: String,
+        question: Uuid,
+        choices: Vec<String>,
+    },
+    Dismiss {
+        source: String,
+        question: Uuid,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -78,4 +95,5 @@ pub enum Reply {
 pub enum Event {
     Message(Record),
     Topic(Topic),
+    Outcome(Outcome),
 }

@@ -1,7 +1,7 @@
 use std::process::Command;
 
 use psst_e2e::TestServer;
-use psst_protocol::{Level, Message};
+use psst_protocol::{End, Form, Item, Level, Message};
 
 fn psst(server: &TestServer, args: &[&str]) -> String {
     let settings = server.dir.path().join("cli.toml");
@@ -42,4 +42,42 @@ async fn lists_acknowledges_and_forgets_topics() {
     assert!(psst(&server, &["search", "failed"]).contains("backup failed"));
     psst(&server, &["forget", "laptop", "backup"]);
     assert_eq!(psst(&server, &["topics"]), "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_and_answers_questions() {
+    let server = psst_e2e::start().await;
+    let mut question = Message::new(Level::Warn, "drift found");
+    let choices = vec!["apply".into(), "revert".into()];
+    question.form = Some(Form {
+        items: vec![Item {
+            label: "/etc/hosts".into(),
+            choices,
+        }],
+        expires: None,
+    });
+    let mut source = server.source().await;
+    source.send(&question).await.unwrap();
+
+    let listed = psst(&server, &["questions"]);
+    assert!(
+        listed.contains(&format!(
+            "question {}\n    /etc/hosts: apply | revert",
+            question.id
+        )),
+        "{listed}"
+    );
+    psst(
+        &server,
+        &["answer", "laptop", &question.id.to_string(), "revert"],
+    );
+    assert_eq!(psst(&server, &["questions"]), "");
+    source.subscribe().await.unwrap();
+    let outcome = source.next_outcome().await.unwrap();
+    assert_eq!(
+        outcome.end,
+        End::Answered {
+            choices: vec!["revert".into()]
+        }
+    );
 }

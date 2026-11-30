@@ -1,6 +1,6 @@
 use anyhow::Result;
 use jiff::{Timestamp, tz::TimeZone};
-use psst_protocol::{Message, Record, Topic};
+use psst_protocol::{End, Message, Outcome, Record, Topic};
 
 pub fn topic(topic: &Topic) -> Result<String> {
     let state = topic.state.message()?;
@@ -22,13 +22,30 @@ pub fn record(record: &Record) -> Result<String> {
         .time
         .to_zoned_datetime(TimeZone::system())
         .strftime("%Y-%m-%d %H:%M");
-    Ok(format!(
+    let mut line = format!(
         "{time}  {:<5}  {}  {}{}",
         message.level,
         name(&record.source, &message),
         message.summary,
         signed_by(record),
-    ))
+    );
+    if let Some(form) = &message.form {
+        line += &format!("\n    question {}", message.id);
+        for item in &form.items {
+            line += &format!("\n    {}: {}", item.label, item.choices.join(" | "));
+        }
+    }
+    Ok(line)
+}
+
+pub fn outcome(outcome: &Outcome) -> String {
+    let how = match &outcome.end {
+        End::Answered { choices } => format!("answered {}", choices.join(", ")),
+        End::Replaced { by } => format!("replaced by {by}"),
+        End::Expired => "expired".into(),
+        End::Dismissed => "dismissed".into(),
+    };
+    format!("{} question {} {how}", outcome.source, outcome.question)
 }
 
 pub fn topic_change(topic: &Topic) -> Option<String> {

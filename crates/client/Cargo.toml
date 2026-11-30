@@ -12,3 +12,4 @@ serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
+uuid.workspace = true

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use anyhow::{Result, bail};
 use axum::{
@@ -10,7 +10,7 @@ use axum::{
     response::Response,
     routing::get,
 };
-use psst_protocol::{Challenge, SourceUp, ViewDown, ViewUp};
+use psst_protocol::{Challenge, SourceDown, SourceUp, ViewDown, ViewUp};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -58,14 +58,38 @@ fn upgrade(ws: WebSocketUpgrade, app: Arc<App>, peer: Peer) -> Response {
 }
 
 async fn serve_source(app: &App, socket: &mut WebSocket) -> Result<()> {
-    while let Some(text) = receive_text(socket).await? {
-        let SourceUp::Message(signed) = parse(&text).inspect_err(|error| {
-            app.record_drop("an unknown sender", &format!("{error:#}"));
-        })?;
-        let reply = app.receive(signed)?;
-        send(socket, &reply).await?;
+    let mut outcomes = app.outcomes();
+    let mut subscribed = HashSet::new();
+    loop {
+        tokio::select! {
+            text = receive_text(socket) => {
+                let Some(text) = text? else { return Ok(()) };
+                let frame = parse(&text).inspect_err(|error| {
+                    app.record_drop("an unknown sender", &format!("{error:#}"));
+                })?;
+                match frame {
+                    SourceUp::Message(signed) => send(socket, &app.receive(signed)?).await?,
+                    SourceUp::Confirm(signed) => send(socket, &app.confirm(signed)?).await?,
+                    SourceUp::Subscribe { sources } => {
+                        for source in sources {
+                            for outcome in app.unconfirmed(&source)? {
+                                send(socket, &SourceDown::Outcome(outcome)).await?;
+                            }
+                            subscribed.insert(source);
+                        }
+                    }
+                }
+            }
+            ended = outcomes.recv() => match ended {
+                Ok(ended) if subscribed.contains(&ended.outcome.source) => {
+                    send(socket, &SourceDown::Outcome(ended.signed)).await?;
+                }
+                Ok(_) => {}
+                Err(RecvError::Lagged(missed)) => bail!("the source fell {missed} outcomes behind"),
+                Err(RecvError::Closed) => bail!("the server is shutting down"),
+            },
+        }
     }
-    Ok(())
 }
 
 async fn serve_view(app: &App, socket: &mut WebSocket) -> Result<()> {
@@ -78,7 +102,7 @@ async fn serve_view(app: &App, socket: &mut WebSocket) -> Result<()> {
         bail!("a view must log in first")
     };
     app.log_in(&challenge, &login)?;
-    let mut feed = app.subscribe();
+    let mut feed = app.feed();
     send(socket, &ViewDown::Welcome).await?;
     loop {
         tokio::select! {

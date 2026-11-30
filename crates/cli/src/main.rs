@@ -7,6 +7,7 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use psst_client::ViewClient;
 use psst_protocol::{Event, Reply, Request, read_key};
+use uuid::Uuid;
 
 use crate::settings::Settings;
 
@@ -45,6 +46,17 @@ enum Command {
     Ack { source: String, key: String },
     #[command(about = "Hide a topic until its next message")]
     Forget { source: String, key: String },
+    #[command(about = "List the questions waiting for an answer")]
+    Questions,
+    #[command(about = "Answer a question, with one choice per item")]
+    Answer {
+        source: String,
+        question: Uuid,
+        #[arg(required = true)]
+        choices: Vec<String>,
+    },
+    #[command(about = "End a question without answering it")]
+    Dismiss { source: String, question: Uuid },
 }
 
 #[tokio::main]
@@ -63,6 +75,7 @@ async fn main() -> Result<()> {
                         println!("{line}");
                     }
                 }
+                Event::Outcome(outcome) => println!("{}", print::outcome(&outcome)),
             }
         },
         Command::History { source, key, limit } => Request::History {
@@ -74,6 +87,17 @@ async fn main() -> Result<()> {
         Command::Search { query, limit } => Request::Search { query, limit },
         Command::Ack { source, key } => Request::Acknowledge { source, key },
         Command::Forget { source, key } => Request::Forget { source, key },
+        Command::Questions => Request::Questions,
+        Command::Answer {
+            source,
+            question,
+            choices,
+        } => Request::Answer {
+            source,
+            question,
+            choices,
+        },
+        Command::Dismiss { source, question } => Request::Dismiss { source, question },
     };
     match view.request(request).await? {
         Reply::Topics { topics } => {

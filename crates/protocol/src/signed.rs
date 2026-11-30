@@ -14,7 +14,7 @@ impl Signable for Message {
     const NAMESPACE: &'static str = "psst-message";
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(bound = "", deny_unknown_fields)]
 pub struct Signed<T> {
     pub signer: String,
@@ -25,6 +25,15 @@ pub struct Signed<T> {
 }
 
 impl<T: Signable> Signed<T> {
+    pub fn from_parts(signer: &str, payload: String, sig: String) -> Self {
+        Self {
+            signer: signer.into(),
+            payload,
+            sig,
+            kind: PhantomData,
+        }
+    }
+
     pub fn sign(signer: &str, key: &PrivateKey, value: &T) -> Result<Self> {
         let payload = serde_json::to_string(value)?;
         let sig = key.sign(T::NAMESPACE, HashAlg::Sha512, payload.as_bytes())?;

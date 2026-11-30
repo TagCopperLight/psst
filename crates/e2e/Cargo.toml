@@ -16,3 +16,4 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "tim
 futures-util.workspace = true
 jiff.workspace = true
 tokio-tungstenite.workspace = true
+uuid.workspace = true

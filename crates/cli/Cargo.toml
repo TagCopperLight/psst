@@ -17,6 +17,7 @@ psst-protocol.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 toml.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 psst-e2e.workspace = true
