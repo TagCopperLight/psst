@@ -8,11 +8,11 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use psst_protocol::{Event, Level, Message, PublicKey, generate_key, read_key};
+use psst_protocol::{Event, Level, Message, PublicKey, own_key};
 use tokio::sync::{Notify, broadcast};
 
 use crate::{
-    settings::Settings,
+    settings::{Settings, View},
     store::{Ended, Store},
 };
 
@@ -21,7 +21,7 @@ const FEED_BUFFER: usize = 1024;
 pub struct App {
     store: Mutex<Store>,
     sources: HashMap<String, PublicKey>,
-    views: HashMap<String, PublicKey>,
+    views: HashMap<String, View>,
     clock_changed: Notify,
     feed: broadcast::Sender<Event>,
     outcomes: broadcast::Sender<Ended>,
@@ -31,12 +31,7 @@ impl App {
     pub fn open(settings: Settings) -> Result<Self> {
         std::fs::create_dir_all(&settings.data)
             .with_context(|| format!("creating {}", settings.data.display()))?;
-        let key_path = settings.data.join("server.key");
-        let key = if key_path.exists() {
-            read_key(&key_path)?
-        } else {
-            generate_key(&key_path)?
-        };
+        let key = own_key(&settings.data.join("server.key"))?;
         eprintln!("psst server key: {}", key.public_key().to_openssh()?);
         let store = Store::open(&settings.data.join("psst.db"), settings.wake, key)?;
         Ok(Self {

@@ -11,8 +11,10 @@ fn question() -> Message {
 
 async fn history(view: &mut ViewClient) -> Vec<Uuid> {
     let request = Request::History {
-        source: "laptop".into(),
+        source: Some("laptop".into()),
         key: None,
+        level: None,
+        text: None,
         before: None,
         limit: 10,
     };

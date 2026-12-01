@@ -131,8 +131,12 @@ async fn search_reads_summaries_and_text_bodies_only() {
     source.send(&diff).await.unwrap();
     source.send(&image).await.unwrap();
     let mut view = server.view().await;
-    let search = |query: &str| Request::Search {
-        query: query.into(),
+    let search = |query: &str| Request::History {
+        source: None,
+        key: None,
+        level: None,
+        text: Some(query.into()),
+        before: None,
         limit: 10,
     };
     assert_eq!(messages(&mut view, search("kernel")).await, [diff]);

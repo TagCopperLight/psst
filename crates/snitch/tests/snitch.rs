@@ -101,16 +101,20 @@ async fn scripts_report_and_ask_under_their_own_name() {
     let mut view = server.view().await;
 
     let history = Request::History {
-        source: "laptop".into(),
+        source: Some("laptop".into()),
         key: Some("hello/greet".into()),
+        level: None,
+        text: None,
         before: None,
         limit: 5,
     };
     let hello = eventually(async || messages(&mut view, history.clone()).await.pop()).await;
     assert_eq!(hello.summary, "hello from a script");
     let history = Request::History {
-        source: "laptop".into(),
+        source: Some("laptop".into()),
         key: Some("python/disk".into()),
+        level: None,
+        text: None,
         before: None,
         limit: 5,
     };

@@ -39,7 +39,7 @@ async fn lists_acknowledges_and_forgets_topics() {
     psst(&server, &["ack", "laptop", "backup"]);
     assert!(psst(&server, &["topics"]).starts_with("✓ error"));
     assert!(psst(&server, &["history", "laptop"]).contains("error  laptop/backup  backup failed"));
-    assert!(psst(&server, &["search", "failed"]).contains("backup failed"));
+    assert!(psst(&server, &["history", "--search", "failed"]).contains("backup failed"));
     psst(&server, &["forget", "laptop", "backup"]);
     assert_eq!(psst(&server, &["topics"]), "");
 }

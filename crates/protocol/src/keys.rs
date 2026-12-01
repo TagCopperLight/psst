@@ -23,6 +23,14 @@ pub fn generate_key(path: &Path) -> Result<PrivateKey> {
     Ok(key)
 }
 
+pub fn own_key(path: &Path) -> Result<PrivateKey> {
+    if path.exists() {
+        read_key(path)
+    } else {
+        generate_key(path)
+    }
+}
+
 pub fn parse_public_key(text: &str) -> Result<PublicKey> {
     let key = PublicKey::from_openssh(text).with_context(|| format!("reading the key {text:?}"))?;
     ensure_ed25519(key.algorithm(), text)?;

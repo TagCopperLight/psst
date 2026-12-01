@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use psst_client::ViewClient;
-use psst_protocol::{Event, Reply, Request, read_key};
+use psst_protocol::{Event, Level, Reply, Request, read_key};
 use uuid::Uuid;
 
 use crate::settings::Settings;
@@ -29,16 +29,14 @@ enum Command {
     Topics,
     #[command(about = "Print messages and topic changes as they happen")]
     Watch,
-    #[command(about = "List a source's messages, newest first")]
+    #[command(about = "List messages, newest first, from every source or one")]
     History {
-        source: String,
+        source: Option<String>,
         key: Option<String>,
-        #[arg(long, default_value_t = 20)]
-        limit: u32,
-    },
-    #[command(about = "Search messages, newest first")]
-    Search {
-        query: String,
+        #[arg(long, help = "Only messages at this level or above")]
+        level: Option<Level>,
+        #[arg(long, help = "Only messages whose summary or text body matches")]
+        search: Option<String>,
         #[arg(long, default_value_t = 20)]
         limit: u32,
     },
@@ -78,13 +76,20 @@ async fn main() -> Result<()> {
                 Event::Outcome(outcome) => println!("{}", print::outcome(&outcome)),
             }
         },
-        Command::History { source, key, limit } => Request::History {
+        Command::History {
             source,
             key,
+            level,
+            search,
+            limit,
+        } => Request::History {
+            source,
+            key,
+            level,
+            text: search,
             before: None,
             limit,
         },
-        Command::Search { query, limit } => Request::Search { query, limit },
         Command::Ack { source, key } => Request::Acknowledge { source, key },
         Command::Forget { source, key } => Request::Forget { source, key },
         Command::Questions => Request::Questions,

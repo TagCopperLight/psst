@@ -8,8 +8,21 @@ pub struct Settings {
     pub listen: SocketAddr,
     pub(crate) data: PathBuf,
     pub(crate) sources: HashMap<String, PublicKey>,
-    pub(crate) views: HashMap<String, PublicKey>,
+    pub(crate) views: HashMap<String, View>,
     pub(crate) wake: Wake,
+}
+
+pub struct View {
+    pub key: PublicKey,
+    pub acts: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViewEntry {
+    key: String,
+    #[serde(default)]
+    acts: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq)]
@@ -39,7 +52,7 @@ struct File {
     #[serde(default)]
     sources: HashMap<String, String>,
     #[serde(default)]
-    views: HashMap<String, String>,
+    views: HashMap<String, ViewEntry>,
 }
 
 impl Settings {
@@ -55,19 +68,33 @@ impl Settings {
         Ok(Self {
             listen: file.listen,
             data: file.data,
-            sources: keys(file.sources, "source")?,
-            views: keys(file.views, "view")?,
+            sources: file
+                .sources
+                .into_iter()
+                .map(|(name, key)| {
+                    let key = parse_key(&key, "source", &name)?;
+                    Ok((name, key))
+                })
+                .collect::<Result<_>>()?,
+            views: file
+                .views
+                .into_iter()
+                .map(|(name, view)| {
+                    let key = parse_key(&view.key, "view", &name)?;
+                    Ok((
+                        name,
+                        View {
+                            key,
+                            acts: view.acts,
+                        },
+                    ))
+                })
+                .collect::<Result<_>>()?,
             wake: file.wake,
         })
     }
 }
 
-fn keys(named: HashMap<String, String>, kind: &str) -> Result<HashMap<String, PublicKey>> {
-    named
-        .into_iter()
-        .map(|(name, key)| {
-            let key = parse_public_key(&key).with_context(|| format!("{kind} {name:?}"))?;
-            Ok((name, key))
-        })
-        .collect()
+fn parse_key(key: &str, kind: &str, name: &str) -> Result<PublicKey> {
+    parse_public_key(key).with_context(|| format!("{kind} {name:?}"))
 }

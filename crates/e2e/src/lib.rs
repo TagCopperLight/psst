@@ -19,6 +19,7 @@ pub struct TestServer {
     pub laptop: PrivateKey,
     pub stranger: PrivateKey,
     pub cli: PrivateKey,
+    pub reader: PrivateKey,
     pub cli_key: PathBuf,
     pub server_key: PublicKey,
     address: SocketAddr,
@@ -44,15 +45,17 @@ pub fn offline(settings: &str) -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let key = |name: &str| generate_key(&dir.path().join(name)).unwrap();
     let (laptop, stranger, cli) = (key("laptop.key"), key("stranger.key"), key("cli.key"));
+    let reader = key("reader.key");
     let data = dir.path().join("data");
     std::fs::create_dir(&data).unwrap();
     let server_key = key("data/server.key").public_key().clone();
     let public = |key: &PrivateKey| key.public_key().to_openssh().unwrap();
     let path = dir.path().join("server.toml");
     let text = format!(
-        "listen = \"127.0.0.1:0\"\ndata = {data:?}\n{settings}\n[sources]\nlaptop = {:?}\n[views]\ncli = {:?}\n",
+        "listen = \"127.0.0.1:0\"\ndata = {data:?}\n{settings}\n[sources]\nlaptop = {:?}\n[views]\ncli = {{ key = {:?}, acts = true }}\nreader = {{ key = {:?} }}\n",
         public(&laptop),
         public(&cli),
+        public(&reader),
     );
     std::fs::write(&path, text).unwrap();
     let address = StdListener::bind("127.0.0.1:0")
@@ -66,6 +69,7 @@ pub fn offline(settings: &str) -> TestServer {
         laptop,
         stranger,
         cli,
+        reader,
         server_key,
         address,
         settings: path,

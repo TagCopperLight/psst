@@ -1,3 +1,4 @@
 target
 .git
 docker/server.toml
+crates/web/ui/node_modules

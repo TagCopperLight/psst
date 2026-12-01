@@ -1,6 +1,6 @@
 use jiff::{SignedDuration, Timestamp};
 use psst_client::ViewClient;
-use psst_e2e::{next_topic, on_key, topics};
+use psst_e2e::{messages, next_topic, on_key, topics};
 use psst_protocol::{Event, Level, Message, Reply, Request};
 
 fn on_backup(level: Level) -> Message {
@@ -94,8 +94,12 @@ async fn searches_and_pages_through_history() {
             .map(|record| record.message().unwrap().summary)
             .collect::<Vec<_>>()
     };
-    let search = Request::Search {
-        query: "backup".into(),
+    let search = Request::History {
+        source: None,
+        key: None,
+        level: None,
+        text: Some("backup".into()),
+        before: None,
         limit: 10,
     };
     assert_eq!(
@@ -103,8 +107,10 @@ async fn searches_and_pages_through_history() {
         ["second backup", "first backup"]
     );
     let history = Request::History {
-        source: "laptop".into(),
+        source: Some("laptop".into()),
         key: None,
+        level: None,
+        text: None,
         before: None,
         limit: 2,
     };
@@ -112,12 +118,100 @@ async fn searches_and_pages_through_history() {
         summaries(view.request(history).await.unwrap()),
         ["disk full", "second backup"]
     );
-    let broken = Request::Search {
-        query: "\"unclosed".into(),
+    let broken = Request::History {
+        source: None,
+        key: None,
+        level: None,
+        text: Some("\"unclosed".into()),
+        before: None,
         limit: 10,
     };
     assert!(matches!(
         view.request(broken).await.unwrap(),
         Reply::Failed { .. }
     ));
+}
+
+#[tokio::test]
+async fn a_view_that_only_reads_cant_act() {
+    let server = psst_e2e::start().await;
+    server
+        .source()
+        .await
+        .send(&on_backup(Level::Warn))
+        .await
+        .unwrap();
+    let mut reader = ViewClient::connect(&server.url, "reader", &server.reader)
+        .await
+        .unwrap();
+    assert_eq!(topics(&mut reader).await.len(), 1);
+    let acknowledge = Request::Acknowledge {
+        source: "laptop".into(),
+        key: "backup".into(),
+    };
+    assert_eq!(
+        reader.request(acknowledge).await.unwrap(),
+        Reply::Failed {
+            reason: "this view only reads".into()
+        }
+    );
+    assert!(!topics(&mut reader).await[0].acknowledged);
+}
+
+#[tokio::test]
+async fn filters_every_source_by_lowest_level() {
+    let server = psst_e2e::start().await;
+    let mut laptop = server.source().await;
+    for level in Level::ALL {
+        laptop
+            .send(&Message::new(level, level.to_string()))
+            .await
+            .unwrap();
+    }
+    let mut stranger = server.source_as("stranger", &server.stranger).await;
+    stranger
+        .send(&Message::new(Level::Error, "intruder"))
+        .await
+        .unwrap();
+    let mut view = server.view().await;
+    let warnings = Request::History {
+        source: None,
+        key: None,
+        level: Some(Level::Warn),
+        text: None,
+        before: None,
+        limit: 10,
+    };
+    let found: Vec<_> = messages(&mut view, warnings)
+        .await
+        .into_iter()
+        .map(|message| (message.level, message.summary))
+        .collect();
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found.contains(&(Level::Error, "error".into())));
+    assert!(found.contains(&(Level::Warn, "warn".into())));
+    assert!(found.iter().any(|(level, summary)| *level == Level::Warn
+        && summary.starts_with("Dropped a message from \"stranger\"")));
+}
+
+#[tokio::test]
+async fn lists_what_arrived_after_a_number_in_the_order_it_arrived() {
+    let server = psst_e2e::start().await;
+    let mut source = server.source().await;
+    let first = Message::new(Level::Info, "first");
+    let mut second = Message::new(Level::Info, "second");
+    second.time = first.time - SignedDuration::from_hours(1);
+    source.send(&first).await.unwrap();
+    source.send(&second).await.unwrap();
+    let mut view = server.view().await;
+    let received = |after| Request::Received { after, limit: 10 };
+    let Reply::Messages { messages: all } = view.request(received(0)).await.unwrap() else {
+        panic!("no messages")
+    };
+    let summaries: Vec<_> = all
+        .iter()
+        .map(|record| record.message().unwrap().summary)
+        .collect();
+    assert_eq!(summaries, ["first", "second"]);
+    assert_eq!(messages(&mut view, received(all[0].seq)).await, [second]);
 }

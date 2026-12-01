@@ -3,18 +3,21 @@ use psst_protocol::{Challenge, End, Event, Level, Message, Reply, Request, Signe
 use uuid::Uuid;
 
 use super::App;
-use crate::store::Forgotten;
+use crate::store::{Filter, Forgotten};
+
+#[derive(Clone, Copy)]
+pub struct Acts(bool);
 
 impl App {
-    pub fn log_in(&self, challenge: &Challenge, login: &Signed<Challenge>) -> Result<()> {
+    pub fn log_in(&self, challenge: &Challenge, login: &Signed<Challenge>) -> Result<Acts> {
         let checked = self
             .views
             .get(&login.signer)
             .context("unknown view")
-            .and_then(|key| login.open(key))
-            .and_then(|answer| {
+            .and_then(|view| {
+                let answer = login.open(&view.key)?;
                 ensure!(&answer == challenge, "answer to another challenge");
-                Ok(())
+                Ok(Acts(view.acts))
             });
         if let Err(error) = &checked {
             let summary = format!("Refused the view {:?}: {error:#}", login.signer);
@@ -23,7 +26,10 @@ impl App {
         checked
     }
 
-    pub fn request(&self, request: Request) -> Result<Reply> {
+    pub fn request(&self, request: Request, acts: Acts) -> Result<Reply> {
+        if request.acts() && !acts.0 {
+            return Ok(failed("this view only reads".into()));
+        }
         let mut store = self.store();
         Ok(match request {
             Request::Topics => Reply::Topics {
@@ -35,14 +41,26 @@ impl App {
             Request::History {
                 source,
                 key,
+                level,
+                text,
                 before,
                 limit,
-            } => Reply::Messages {
-                messages: store.history(&source, key.as_deref(), before, limit)?,
-            },
-            Request::Search { query, limit } => match store.search(&query, limit) {
-                Ok(messages) => Reply::Messages { messages },
-                Err(error) => failed(format!("{error:#}")),
+            } => {
+                let filter = Filter {
+                    source: source.as_deref(),
+                    key: key.as_deref(),
+                    level,
+                    text: text.as_deref(),
+                    before,
+                    limit,
+                };
+                match store.history(filter) {
+                    Ok(messages) => Reply::Messages { messages },
+                    Err(error) => failed(format!("{error:#}")),
+                }
+            }
+            Request::Received { after, limit } => Reply::Messages {
+                messages: store.received(after, limit)?,
             },
             Request::Acknowledge { source, key } => match store.acknowledge(&source, &key)? {
                 Some(topic) => {

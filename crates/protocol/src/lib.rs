@@ -6,7 +6,7 @@ mod signed;
 mod view;
 
 pub use frame::{Event, Reply, Request, SourceDown, SourceUp, ViewDown, ViewUp};
-pub use keys::{PrivateKey, PublicKey, generate_key, parse_public_key, read_key};
+pub use keys::{PrivateKey, PublicKey, generate_key, own_key, parse_public_key, read_key};
 pub use message::{Body, Level, Message};
 pub use question::{Confirmation, End, Form, Item, Outcome};
 pub use signed::{Signable, Signed};

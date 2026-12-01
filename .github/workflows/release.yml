@@ -36,6 +36,13 @@ jobs:
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - image: psst-server
+            file: docker/Dockerfile
+          - image: psst-web
+            file: docker/web.Dockerfile
     permissions:
       contents: read
       packages: write
@@ -50,12 +57,12 @@ jobs:
       - uses: docker/metadata-action@v6
         id: meta
         with:
-          images: ghcr.io/${{ github.repository_owner }}/psst-server
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
           tags: type=semver,pattern={{version}}
       - uses: docker/build-push-action@v7
         with:
           context: .
-          file: docker/Dockerfile
+          file: ${{ matrix.file }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

@@ -1,0 +1,33 @@
+[package]
+name = "psst-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum = "0.8.9"
+base64 = "0.23.1"
+clap.workspace = true
+futures-util.workspace = true
+getrandom = { version = "0.3", features = ["std"] }
+jiff.workspace = true
+psst-client.workspace = true
+psst-protocol.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
+rusqlite = { workspace = true, features = ["uuid"] }
+rust-embed = { version = "8", features = ["mime-guess"] }
+rustls = { workspace = true, features = ["ring"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+toml.workspace = true
+uuid.workspace = true
+web-push-native = "0.5.0"
+webauthn-rs = "0.6.2"
+
+
+[dev-dependencies]
+psst-e2e.workspace = true
+tempfile.workspace = true

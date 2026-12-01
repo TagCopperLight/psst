@@ -2,7 +2,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Challenge, Confirmation, Message, Outcome, Record, Signed, Topic};
+use crate::{Challenge, Confirmation, Level, Message, Outcome, Record, Signed, Topic};
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -62,13 +62,15 @@ pub enum Request {
     Topics,
     Questions,
     History {
-        source: String,
+        source: Option<String>,
         key: Option<String>,
+        level: Option<Level>,
+        text: Option<String>,
         before: Option<Timestamp>,
         limit: u32,
     },
-    Search {
-        query: String,
+    Received {
+        after: i64,
         limit: u32,
     },
     Acknowledge {
@@ -88,6 +90,21 @@ pub enum Request {
         source: String,
         question: Uuid,
     },
+}
+
+impl Request {
+    pub fn acts(&self) -> bool {
+        match self {
+            Request::Topics
+            | Request::Questions
+            | Request::History { .. }
+            | Request::Received { .. } => false,
+            Request::Acknowledge { .. }
+            | Request::Forget { .. }
+            | Request::Answer { .. }
+            | Request::Dismiss { .. } => true,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

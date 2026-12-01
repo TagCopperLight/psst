@@ -101,7 +101,7 @@ async fn serve_view(app: &App, socket: &mut WebSocket) -> Result<()> {
     let ViewUp::Login(login) = parse(&text)? else {
         bail!("a view must log in first")
     };
-    app.log_in(&challenge, &login)?;
+    let acts = app.log_in(&challenge, &login)?;
     let mut feed = app.feed();
     send(socket, &ViewDown::Welcome).await?;
     loop {
@@ -109,7 +109,7 @@ async fn serve_view(app: &App, socket: &mut WebSocket) -> Result<()> {
             text = receive_text(socket) => {
                 let Some(text) = text? else { return Ok(()) };
                 let ViewUp::Request { id, request } = parse(&text)? else { bail!("the view is already logged in") };
-                let reply = app.request(request)?;
+                let reply = app.request(request, acts)?;
                 send(socket, &ViewDown::Reply { id, reply }).await?;
             }
             event = feed.recv() => match event {

@@ -10,5 +10,19 @@ services:
       - ./server.toml:/etc/psst/server.toml:ro
       - data:/var/lib/psst
 
+  web:
+    build:
+      context: ..
+      dockerfile: docker/web.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - psst
+    ports:
+      - 127.0.0.1:8081:8081
+    volumes:
+      - ./web.toml:/etc/psst/web.toml:ro
+      - web:/var/lib/psst-web
+
 volumes:
   data:
+  web:

@@ -38,6 +38,7 @@ impl Signable for Challenge {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
+    pub seq: i64,
     pub source: String,
     pub signer: String,
     pub payload: String,

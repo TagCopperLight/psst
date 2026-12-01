@@ -1,0 +1,5 @@
+target
+.git
+docker/*.toml
+crates/web/ui/node_modules
+crates/web/ui/dist
