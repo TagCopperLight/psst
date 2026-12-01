@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use webauthn_rs::prelude::{
-    PasskeyAuthentication, PublicKeyCredential, RegisterPublicKeyCredential,
+    Passkey, PasskeyAuthentication, PublicKeyCredential, RegisterPublicKeyCredential,
 };
 
 use super::{
@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     app::App,
-    store::{Device, hash},
+    store::{Approval, Device, hash},
 };
 
 pub async fn me(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Response> {
@@ -48,11 +48,9 @@ pub async fn start_login(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let device = known_device(&app, &headers)?.ok_or(ApiError::LoggedOut)?;
-    let (options, state) = app
-        .webauthn
-        .start_passkey_authentication(std::slice::from_ref(&device.passkey))?;
+    let (options, state) = start_authentication(&app)?;
     app.logins.start(device.id, state);
-    Ok(Json(serde_json::to_value(options)?))
+    Ok(Json(options))
 }
 
 pub async fn finish_login(
@@ -62,7 +60,7 @@ pub async fn finish_login(
 ) -> ApiResult<impl IntoResponse> {
     let device = known_device(&app, &headers)?.ok_or(ApiError::LoggedOut)?;
     let state = app.logins.finish(&device.id);
-    verify(&app, &device, state, &credential, "a login")?;
+    verify(&app, &device.name, state, &credential, "a login")?;
     let token = app.store().open_session(device.id)?;
     Ok((
         [set_cookie(SESSION, &token, app.settings.session.as_secs())],
@@ -74,21 +72,30 @@ pub async fn start_confirm(
     State(app): State<Arc<App>>,
     session: Session,
 ) -> ApiResult<Json<Value>> {
-    let (options, state) = app
-        .webauthn
-        .start_passkey_authentication(std::slice::from_ref(&session.0.passkey))?;
+    let (options, state) = start_authentication(&app)?;
     app.confirms.start(session.0.id, state);
-    Ok(Json(serde_json::to_value(options)?))
+    Ok(Json(options))
 }
 
 pub fn confirm(app: &App, device: &Device, credential: &PublicKeyCredential) -> ApiResult<()> {
     let state = app.confirms.finish(&device.id);
-    verify(app, device, state, credential, "a confirmation")
+    verify(app, &device.name, state, credential, "a confirmation")
+}
+
+fn start_authentication(app: &App) -> ApiResult<(Value, PasskeyAuthentication)> {
+    let passkeys: Vec<Passkey> = app
+        .store()
+        .passkeys()?
+        .into_iter()
+        .map(|stored| stored.passkey)
+        .collect();
+    let (options, state) = app.webauthn.start_passkey_authentication(&passkeys)?;
+    Ok((serde_json::to_value(options)?, state))
 }
 
 fn verify(
     app: &App,
-    device: &Device,
+    who: &str,
     state: Option<PasskeyAuthentication>,
     credential: &PublicKeyCredential,
     what: &str,
@@ -102,17 +109,16 @@ fn verify(
         });
     match checked {
         Ok(result) => {
-            let mut passkey = device.passkey.clone();
-            if passkey.update_credential(&result) == Some(true) {
-                app.store().save_passkey(device.id, &passkey)?;
+            let store = app.store();
+            for mut stored in store.passkeys()? {
+                if stored.passkey.update_credential(&result) == Some(true) {
+                    store.save_passkey(&stored)?;
+                }
             }
             Ok(())
         }
         Err(reason) => {
-            let summary = format!(
-                "Refused the passkey of {} for {what}: {reason}",
-                device.name
-            );
+            let summary = format!("Refused the passkey on {who} for {what}: {reason}");
             app.report(Level::Warn, None, summary)?;
             Err(ApiError::Refused(format!(
                 "the passkey was refused: {reason}"
@@ -148,6 +154,7 @@ pub async fn pairing(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResu
         "code": pairing.code,
         "expires": pairing.expires,
         "approved": pairing.approval.is_some(),
+        "passkeys": app.store().has_passkeys()?,
     })))
 }
 
@@ -155,16 +162,11 @@ pub async fn start_registration(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let token = cookie(&headers, PAIRING).ok_or_else(no_pairing)?;
-    let pairing = app.store().pairing(token)?.ok_or_else(no_pairing)?;
-    let approval = pairing
-        .approval
-        .ok_or_else(|| ApiError::Refused("no device approved this one yet".into()))?;
-    let id = Uuid::new_v4();
+    let (token, approval) = approved(&app, &headers)?;
     let (options, state) =
         app.webauthn
-            .start_passkey_registration(id, &approval.name, &approval.name, None)?;
-    app.registrations.start(hash(token), (id, state));
+            .start_passkey_registration(Uuid::new_v4(), "psst", &approval.name, None)?;
+    app.registrations.start(hash(token), state);
     Ok(Json(serde_json::to_value(options)?))
 }
 
@@ -173,12 +175,8 @@ pub async fn finish_registration(
     headers: HeaderMap,
     Json(Credential { credential }): Json<Credential<RegisterPublicKeyCredential>>,
 ) -> ApiResult<impl IntoResponse> {
-    let token = cookie(&headers, PAIRING).ok_or_else(no_pairing)?;
-    let pairing = app.store().pairing(token)?.ok_or_else(no_pairing)?;
-    let approval = pairing
-        .approval
-        .ok_or_else(|| ApiError::Refused("no device approved this one yet".into()))?;
-    let (id, state) = app
+    let (token, approval) = approved(&app, &headers)?;
+    let state = app
         .registrations
         .finish(&hash(token))
         .ok_or_else(|| ApiError::Refused("the passkey took too long, try again".into()))?;
@@ -186,17 +184,51 @@ pub async fn finish_registration(
         .webauthn
         .finish_passkey_registration(&credential, &state)
         .map_err(|error| ApiError::Refused(format!("the passkey was refused: {error}")))?;
+    app.store().add_passkey(&passkey)?;
+    add_device(&app, token, approval)
+}
+
+pub async fn start_pair_login(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    let (token, _) = approved(&app, &headers)?;
+    let (options, state) = start_authentication(&app)?;
+    app.pair_logins.start(hash(token), state);
+    Ok(Json(options))
+}
+
+pub async fn finish_pair_login(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(Credential { credential }): Json<Credential>,
+) -> ApiResult<impl IntoResponse> {
+    let (token, approval) = approved(&app, &headers)?;
+    let state = app.pair_logins.finish(&hash(token));
+    verify(&app, &approval.name, state, &credential, "adding it")?;
+    add_device(&app, token, approval)
+}
+
+fn approved<'a>(app: &App, headers: &'a HeaderMap) -> ApiResult<(&'a str, Approval)> {
+    let token = cookie(headers, PAIRING).ok_or_else(no_pairing)?;
+    let pairing = app.store().pairing(token)?.ok_or_else(no_pairing)?;
+    let approval = pairing
+        .approval
+        .ok_or_else(|| ApiError::Refused("no device approved this one yet".into()))?;
+    Ok((token, approval))
+}
+
+fn add_device(app: &App, token: &str, approval: Approval) -> ApiResult<impl IntoResponse + use<>> {
     let device = Device {
-        id,
-        name: approval.name.clone(),
+        id: Uuid::new_v4(),
+        name: approval.name,
         acts: approval.acts,
-        passkey,
     };
     let session = {
         let store = app.store();
         store.add_device(&device)?;
         store.close_pairing(token)?;
-        store.open_session(id)?
+        store.open_session(device.id)?
     };
     let summary = format!(
         "Added the device {}, which {}, approved by {}",
@@ -207,7 +239,7 @@ pub async fn finish_registration(
     app.report(Level::Warn, Some(device_key(&device.name)), summary)?;
     let cookies = AppendHeaders([
         set_cookie(SESSION, &session, app.settings.session.as_secs()),
-        keep_cookie(DEVICE, &id.to_string()),
+        keep_cookie(DEVICE, &device.id.to_string()),
         set_cookie(PAIRING, "", 0),
     ]);
     Ok((cookies, Json(json!({}))))

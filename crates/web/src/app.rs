@@ -32,7 +32,8 @@ pub struct App {
     pub webauthn: Webauthn,
     pub logins: Ceremonies<Uuid, PasskeyAuthentication>,
     pub confirms: Ceremonies<Uuid, PasskeyAuthentication>,
-    pub registrations: Ceremonies<String, (Uuid, PasskeyRegistration)>,
+    pub registrations: Ceremonies<String, PasskeyRegistration>,
+    pub pair_logins: Ceremonies<String, PasskeyAuthentication>,
     pub removed: broadcast::Sender<Uuid>,
     posted: Arc<Notify>,
 }
@@ -70,6 +71,7 @@ impl App {
             logins: Ceremonies::default(),
             confirms: Ceremonies::default(),
             registrations: Ceremonies::default(),
+            pair_logins: Ceremonies::default(),
             removed: broadcast::channel(16).0,
             posted,
         }))

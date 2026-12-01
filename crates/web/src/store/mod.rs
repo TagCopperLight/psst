@@ -19,6 +19,10 @@ pub use devices::{Approval, Device, normalize_code};
 use crate::notify::Rules;
 
 const SCHEMA: &str = include_str!("schema.sql");
+const MIGRATIONS: [&str; 1] = [
+    "INSERT INTO passkeys (passkey, added) SELECT passkey, added FROM devices;
+     ALTER TABLE devices DROP COLUMN passkey;",
+];
 
 pub struct Store {
     db: Connection,
@@ -34,7 +38,7 @@ impl Store {
 
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
-        db.execute_batch(SCHEMA)?;
+        migrate(&db)?;
         Ok(Self { db })
     }
 
@@ -83,6 +87,21 @@ impl Store {
     }
 }
 
+fn migrate(db: &Connection) -> Result<()> {
+    let fresh = !db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name = 'devices'")?
+        .exists([])?;
+    db.execute_batch(SCHEMA)?;
+    let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if !fresh {
+        for migration in &MIGRATIONS[usize::try_from(version)?..] {
+            db.execute_batch(migration)?;
+        }
+    }
+    db.execute_batch(&format!("PRAGMA user_version = {}", MIGRATIONS.len()))?;
+    Ok(())
+}
+
 pub fn lock(store: &Mutex<Store>) -> MutexGuard<'_, Store> {
     store
         .lock()
@@ -95,4 +114,41 @@ pub fn hash(secret: &str) -> String {
 
 fn now() -> i64 {
     Timestamp::now().as_second()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_database_keeps_its_devices_passkeys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("web.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            &SCHEMA
+                .replace(
+                    "    acts INTEGER NOT NULL,\n",
+                    "    acts INTEGER NOT NULL,\n    passkey TEXT NOT NULL,\n",
+                )
+                .replace(
+                    "CREATE TABLE IF NOT EXISTS passkeys",
+                    "CREATE TABLE IF NOT EXISTS unused",
+                ),
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO devices (id, name, acts, passkey, added, used) VALUES (?1, 'laptop', 1, '{\"kept\":true}', 5, 5)",
+            [Uuid::new_v4()],
+        )
+        .unwrap();
+        drop(old);
+        let store = Store::open(&path).unwrap();
+        let kept: String = store
+            .db
+            .query_row("SELECT passkey FROM passkeys", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, "{\"kept\":true}");
+        assert_eq!(store.devices().unwrap()[0].name, "laptop");
+    }
 }

@@ -71,6 +71,11 @@ export async function register() {
   await post("/api/pair/finish", { credential });
 }
 
+export async function pairWithExisting() {
+  const credential = await use(await post<Options>("/api/pair/login"));
+  await post("/api/pair/login/finish", { credential });
+}
+
 export async function logIn() {
   const credential = await use(await post<Options>("/api/login"));
   await post("/api/login/finish", { credential });

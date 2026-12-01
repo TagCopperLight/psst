@@ -4,10 +4,14 @@ CREATE TABLE IF NOT EXISTS devices (
     id BLOB PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     acts INTEGER NOT NULL,
-    passkey TEXT NOT NULL,
     added INTEGER NOT NULL,
     used INTEGER NOT NULL,
     subscription TEXT
+) STRICT;
+CREATE TABLE IF NOT EXISTS passkeys (
+    id INTEGER PRIMARY KEY,
+    passkey TEXT NOT NULL,
+    added INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS sessions (
     hash TEXT PRIMARY KEY,

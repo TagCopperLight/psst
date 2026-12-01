@@ -41,6 +41,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/pair", post(auth::start_pairing).get(auth::pairing))
         .route("/api/pair/passkey", post(auth::start_registration))
         .route("/api/pair/finish", post(auth::finish_registration))
+        .route("/api/pair/login", post(auth::start_pair_login))
+        .route("/api/pair/login/finish", post(auth::finish_pair_login))
         .route("/api/passkey", post(auth::start_confirm))
         .route("/api/devices", get(devices::list).post(devices::approve))
         .route("/api/devices/{id}", delete(devices::remove))

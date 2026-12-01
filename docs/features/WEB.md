@@ -16,7 +16,7 @@ The web app runs in its own container, next to the server's, and answers `/healt
 
 ### Devices
 
-Each device has a passkey and a session. A session lasts the session length, and each use starts it again. When it ends, the device logs in again with its passkey.
+A passkey proves it's you, and a device has a session. One passkey, synced by a password manager, serves every device. A session lasts the session length, and each use starts it again. When it ends, the device logs in again with any of your passkeys.
 
 A device either only reads or also acts, chosen when it's approved. Removing a device ends its session and its notifications at once.
 
@@ -25,9 +25,9 @@ A device either only reads or also acts, chosen when it's approved. Removing a d
 1. On an iPhone, the new browser first asks you to add the app to the home screen and open it from there, since only that app can notify and it doesn't share Safari's storage.
 2. The new browser shows a short code and waits. The code lasts ten minutes.
 3. On a logged-in device that acts, you type the code, name the new device, which comes filled in from its browser, choose whether it reads or acts, and confirm with your passkey.
-4. The new browser creates its passkey and gets its session.
+4. The new browser signs in with your passkey and gets its session. A browser that can't reach your passkey creates one of its own instead.
 
-The first device, and any device once all are lost, is approved by a command run in the web app's container instead of step 3.
+The first device, and any device once all are lost, is approved by a command run in the web app's container instead of step 3. The first device creates the first passkey.
 
 ### Notifications
 
@@ -63,11 +63,11 @@ Its settings file holds what it needs before any page loads: its name, the serve
 
 ### Data
 
-Its data is one folder: its key, the devices with their passkeys, sessions and notification subscriptions, the keys it sends notifications with, the settings saved from the settings page, and the last change it handled.
+Its data is one folder: its key, the passkeys, the devices with their sessions and notification subscriptions, the keys it sends notifications with, the settings saved from the settings page, and the last change it handled.
 
 ## Choices
 
 - **A code, not a link.** Whoever holds a link gets in, while a code shown on the new device proves you hold both.
 - **Approval from the container.** Whoever has a shell on the web app's machine can already read everything, so it costs no security and nothing can lock you out.
-- **Synced passkeys are accepted.** A passkey copied by the phone's maker to a second phone logs in as the first device. Tying a session to the hardware would cost a second login method for little gain.
+- **One passkey for every device.** A device is known by its approval and its session, so a passkey only proves it's you, and one synced passkey saves making one per device. The code still guards adding a device: holding the passkey alone gets no new browser in.
 - **The summary travels in the notification.** Notifications pass through Apple's or Google's servers encrypted, and showing the summary saves opening the app for most of them.

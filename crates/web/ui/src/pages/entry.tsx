@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 
 import { ApiError, get, post } from "../api";
-import { logIn, register } from "../passkey";
+import { logIn, pairWithExisting, register } from "../passkey";
 import { Button, fail, now } from "../ui";
 
 const POLL = 2000;
@@ -63,6 +63,7 @@ interface Pairing {
   code: string;
   expires: number;
   approved?: boolean;
+  passkeys?: boolean;
 }
 
 export function Pair({ done }: { done: () => void }) {
@@ -106,10 +107,18 @@ export function Pair({ done }: { done: () => void }) {
     return (
       <Frame>
         <h1>Approved</h1>
-        <p class="dim">Create this device's passkey to finish.</p>
-        <Button class="primary" onClick={() => register().then(done)}>
-          Create passkey
-        </Button>
+        {pairing.passkeys ? (
+          <>
+            <Button class="primary" onClick={() => pairWithExisting().then(done)}>
+              Use your passkey
+            </Button>
+            <Button onClick={() => register().then(done)}>Create a passkey on this device</Button>
+          </>
+        ) : (
+          <Button class="primary" onClick={() => register().then(done)}>
+            Create passkey
+          </Button>
+        )}
       </Frame>
     );
   }

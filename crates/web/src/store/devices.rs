@@ -16,6 +16,10 @@ pub struct Device {
     pub id: Uuid,
     pub name: String,
     pub acts: bool,
+}
+
+pub struct StoredPasskey {
+    pub id: i64,
     pub passkey: Passkey,
 }
 
@@ -63,44 +67,60 @@ impl Store {
     }
 
     pub fn device(&self, id: Uuid) -> Result<Option<Device>> {
-        let found: Option<(Uuid, String, bool, String)> = self
+        Ok(self
             .db
             .query_row(
-                "SELECT id, name, acts, passkey FROM devices WHERE id = ?1",
+                "SELECT id, name, acts FROM devices WHERE id = ?1",
                 [id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    Ok(Device {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        acts: row.get(2)?,
+                    })
+                },
             )
-            .optional()?;
-        found
-            .map(|(id, name, acts, passkey)| {
-                Ok(Device {
-                    id,
-                    name,
-                    acts,
-                    passkey: serde_json::from_str(&passkey)?,
-                })
-            })
-            .transpose()
+            .optional()?)
     }
 
     pub fn add_device(&self, device: &Device) -> Result<()> {
         self.db.execute(
-            "INSERT INTO devices (id, name, acts, passkey, added, used) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            params![
-                device.id,
-                device.name,
-                device.acts,
-                serde_json::to_string(&device.passkey)?,
-                now()
-            ],
+            "INSERT INTO devices (id, name, acts, added, used) VALUES (?1, ?2, ?3, ?4, ?4)",
+            params![device.id, device.name, device.acts, now()],
         )?;
         Ok(())
     }
 
-    pub fn save_passkey(&self, id: Uuid, passkey: &Passkey) -> Result<()> {
+    pub fn passkeys(&self) -> Result<Vec<StoredPasskey>> {
+        let mut query = self.db.prepare("SELECT id, passkey FROM passkeys")?;
+        query
+            .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?
+            .map(|row| {
+                let (id, passkey) = row?;
+                Ok(StoredPasskey {
+                    id,
+                    passkey: serde_json::from_str(&passkey)?,
+                })
+            })
+            .collect()
+    }
+
+    pub fn has_passkeys(&self) -> Result<bool> {
+        Ok(self.db.prepare("SELECT 1 FROM passkeys")?.exists([])?)
+    }
+
+    pub fn add_passkey(&self, passkey: &Passkey) -> Result<()> {
         self.db.execute(
-            "UPDATE devices SET passkey = ?2 WHERE id = ?1",
-            params![id, serde_json::to_string(passkey)?],
+            "INSERT INTO passkeys (passkey, added) VALUES (?1, ?2)",
+            params![serde_json::to_string(passkey)?, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_passkey(&self, stored: &StoredPasskey) -> Result<()> {
+        self.db.execute(
+            "UPDATE passkeys SET passkey = ?2 WHERE id = ?1",
+            params![stored.id, serde_json::to_string(&stored.passkey)?],
         )?;
         Ok(())
     }
@@ -278,8 +298,8 @@ pub fn normalize_code(typed: &str) -> String {
 impl Store {
     pub(crate) fn subscribed_device(&self, subscription: &str) -> Result<()> {
         self.db.execute(
-            "INSERT INTO devices (id, name, acts, passkey, added, used, subscription)
-             VALUES (?1, 'phone', 0, '{}', 0, 0, ?2)",
+            "INSERT INTO devices (id, name, acts, added, used, subscription)
+             VALUES (?1, 'phone', 0, 0, 0, ?2)",
             params![Uuid::new_v4(), subscription],
         )?;
         Ok(())
