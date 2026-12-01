@@ -92,7 +92,7 @@ async fn scripts_report_and_ask_under_their_own_name() {
         ),
         script(
             "reboot",
-            &format!("echo '{FORM}' | snitch ask --form - --key now 'reboot?'; exec sleep 600"),
+            &format!("echo '{FORM}' | snitch ask --form - --key now --expires-in 3d 'reboot?'; exec sleep 600"),
             Some(&format!("cat > {}/answered.json", out.display())),
         ),
     ]
@@ -133,6 +133,14 @@ async fn scripts_report_and_ask_under_their_own_name() {
     let mut keys: Vec<_> = questions.iter().map(|q| q.key.clone().unwrap()).collect();
     keys.sort();
     assert_eq!(keys, ["drift/hosts", "reboot/now"]);
+    let reboot = questions
+        .iter()
+        .find(|q| q.key.as_deref() == Some("reboot/now"))
+        .unwrap();
+    let left = reboot.form.as_ref().unwrap().expires.unwrap() - jiff::Timestamp::now();
+    assert!(
+        left > jiff::SignedDuration::from_hours(71) && left < jiff::SignedDuration::from_hours(73)
+    );
     for question in &questions {
         let answer = Request::Answer {
             source: "laptop".into(),

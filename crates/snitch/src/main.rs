@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use jiff::{SignedDuration, Timestamp};
+use jiff::{SignedDuration, Span, SpanRelativeTo, Timestamp};
 use psst_protocol::{Body, Form, Level, Message};
 use tokio::io::AsyncReadExt;
 
@@ -36,7 +36,7 @@ enum Command {
         draft: Draft,
         #[arg(long, help = "The topic, under the script's name; none makes a note")]
         key: Option<String>,
-        #[arg(long, help = "When the next message on the key should come, like 25h")]
+        #[arg(long, value_parser = duration, help = "When the next message on the key should come, like 25h")]
         due_in: Option<SignedDuration>,
     },
     #[command(about = "Ask a question, with its form as JSON, from a script the snitch started")]
@@ -51,7 +51,7 @@ enum Command {
         key: String,
         #[arg(long, help = "File holding the form, or - for stdin")]
         form: PathBuf,
-        #[arg(long, help = "When the question stops counting, like 3d")]
+        #[arg(long, value_parser = duration, help = "When the question stops counting, like 3d")]
         expires_in: Option<SignedDuration>,
         #[arg(long, help = "Wait for the outcome and print it as JSON")]
         wait: bool,
@@ -95,6 +95,12 @@ async fn read(path: &PathBuf) -> Result<Vec<u8>> {
     tokio::fs::read(path)
         .await
         .with_context(|| format!("reading {}", path.display()))
+}
+
+fn duration(text: &str) -> Result<SignedDuration> {
+    Ok(text
+        .parse::<Span>()?
+        .to_duration(SpanRelativeTo::days_are_24_hours())?)
 }
 
 fn after(duration: Option<SignedDuration>) -> Option<Timestamp> {
