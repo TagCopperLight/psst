@@ -10,7 +10,7 @@ Where messages are kept and every state is held. Part of [PSST](../PSST.md).
 
 ## Design
 
-The server runs in a container, behind a reverse proxy that serves HTTPS.
+The server runs in a container, behind a reverse proxy that serves HTTPS. It answers `/health` only when it can read its database, and the image checks that address, so the container shows unhealthy when the server stops answering.
 
 The settings hold the address the server listens on, each source's name with its public key, each view's name with its public key and whether it acts ([VIEWS](VIEWS.md#keys)), and what wakes an acknowledged topic up: any new message, the default, or only one of a higher level ([PROTOCOL](PROTOCOL.md#topics)).
 

@@ -9,4 +9,5 @@ COPY --from=build /src/target/release/psst-server /usr/local/bin/psst-server
 USER psst
 VOLUME /var/lib/psst
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 CMD ["psst-server", "health", "/etc/psst/server.toml"]
 ENTRYPOINT ["psst-server", "/etc/psst/server.toml"]

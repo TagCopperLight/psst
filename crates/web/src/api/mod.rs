@@ -25,8 +25,16 @@ pub const DEVICE: &str = "psst_device";
 pub const PAIRING: &str = "psst_pairing";
 const TEN_YEARS: i64 = 10 * 365 * 24 * 3600;
 
+async fn health(axum::extract::State(app): axum::extract::State<Arc<App>>) -> (StatusCode, String) {
+    match app.store().check() {
+        Ok(()) => (StatusCode::OK, "ok".into()),
+        Err(error) => (StatusCode::SERVICE_UNAVAILABLE, format!("{error:#}")),
+    }
+}
+
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
+        .route(psst_protocol::HEALTH, get(health))
         .route("/api/me", get(auth::me))
         .route("/api/login", post(auth::start_login))
         .route("/api/login/finish", post(auth::finish_login))

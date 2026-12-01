@@ -85,6 +85,10 @@ impl App {
         }
     }
 
+    pub fn check(&self) -> Result<()> {
+        self.store().check()
+    }
+
     pub(super) fn store(&self) -> MutexGuard<'_, Store> {
         self.store
             .lock()

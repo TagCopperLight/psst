@@ -34,6 +34,8 @@ struct Cli {
 enum Command {
     #[command(about = "Serve the web app")]
     Serve,
+    #[command(about = "Exit with an error unless the running web app answers and reads its data")]
+    Health,
     #[command(about = "Approve the browser showing this code, as a device that acts")]
     Approve {
         #[arg(required = true, help = "The code, spaces allowed")]
@@ -52,6 +54,7 @@ async fn main() -> Result<()> {
     let settings = Settings::read(&cli.settings)?;
     match cli.command {
         Command::Serve => serve(settings).await,
+        Command::Health => psst_protocol::check_health(settings.listen),
         Command::Approve { code, name } => approve(&settings, &code.concat(), name),
     }
 }

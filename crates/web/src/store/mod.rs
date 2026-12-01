@@ -25,6 +25,13 @@ pub struct Store {
 }
 
 impl Store {
+    pub fn check(&self) -> Result<()> {
+        self.db
+            .prepare("SELECT 1 FROM sqlite_schema LIMIT 1")?
+            .exists([])?;
+        Ok(())
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
         db.execute_batch(SCHEMA)?;

@@ -18,5 +18,6 @@ COPY --from=build /src/target/release/psst-web /usr/local/bin/psst-web
 USER psst
 VOLUME /var/lib/psst-web
 EXPOSE 8081
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 CMD ["psst-web", "health"]
 ENTRYPOINT ["psst-web"]
 CMD ["serve"]

@@ -12,7 +12,7 @@ The view that serves browsers and sends notifications to phones. Part of [PSST](
 
 ## Design
 
-The web app runs in its own container, next to the server's. It is a view, with its own key in the server's settings ([VIEWS](VIEWS.md#keys)), and keeps a live feed open even when no browser is. Browsers talk only to it. It is also a source, under the same key, so every view sees what happens to it like any other message.
+The web app runs in its own container, next to the server's, and answers `/health` like the server ([SERVER](SERVER.md#design)). It is a view, with its own key in the server's settings ([VIEWS](VIEWS.md#keys)), and keeps a live feed open even when no browser is. Browsers talk only to it. It is also a source, under the same key, so every view sees what happens to it like any other message.
 
 ### Devices
 

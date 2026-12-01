@@ -55,6 +55,13 @@ impl Store {
         Ok(Self { db, wake, key })
     }
 
+    pub fn check(&self) -> Result<()> {
+        self.db
+            .prepare("SELECT 1 FROM sqlite_schema LIMIT 1")?
+            .exists([])?;
+        Ok(())
+    }
+
     pub fn next_wake(&self) -> Result<Option<Timestamp>> {
         let next: Option<i64> = self.db.query_row(
             "SELECT min(time) FROM (

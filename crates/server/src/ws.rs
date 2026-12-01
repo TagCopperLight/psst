@@ -7,10 +7,11 @@ use axum::{
         State, WebSocketUpgrade,
         ws::{CloseFrame, Message as Frame, WebSocket, close_code},
     },
+    http::StatusCode,
     response::Response,
     routing::get,
 };
-use psst_protocol::{Challenge, SourceDown, SourceUp, ViewDown, ViewUp};
+use psst_protocol::{Challenge, HEALTH, SourceDown, SourceUp, ViewDown, ViewUp};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -20,7 +21,15 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/sources", get(sources))
         .route("/views", get(views))
+        .route(HEALTH, get(health))
         .with_state(app)
+}
+
+async fn health(State(app): State<Arc<App>>) -> (StatusCode, String) {
+    match app.check() {
+        Ok(()) => (StatusCode::OK, "ok".into()),
+        Err(error) => (StatusCode::SERVICE_UNAVAILABLE, format!("{error:#}")),
+    }
 }
 
 async fn sources(ws: WebSocketUpgrade, State(app): State<Arc<App>>) -> Response {
