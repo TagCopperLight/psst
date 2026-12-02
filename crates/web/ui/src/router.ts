@@ -1,5 +1,7 @@
 import { signal } from "@preact/signals";
 
+import type { RecordView } from "./types";
+
 export const location = signal({ path: window.location.pathname, search: window.location.search });
 
 export function go(href: string, replace = false) {
@@ -22,4 +24,6 @@ document.addEventListener("click", (event) => {
 });
 
 export const topicPath = (source: string, key: string) => `/topic/${encodeURIComponent(source)}/${encodeURIComponent(key)}`;
-export const questionPath = (source: string, id: string) => `/question/${encodeURIComponent(source)}/${id}`;
+export const sourcePath = (source: string) => `/topics?${new URLSearchParams({ source })}`;
+export const answerPath = ({ source, message }: RecordView) =>
+  message.key ? topicPath(source, message.key) : `/question/${encodeURIComponent(source)}/${message.id}`;

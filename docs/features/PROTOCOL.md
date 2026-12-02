@@ -36,7 +36,7 @@ The messages a source sends under one key form a topic, and keys belong to their
 
 When a message carries a due time and no message comes on its key by then, the server adds its own message to the topic, at error, saying since when it's had no news. The topic's state is still its latest message, so views treat it like any other error, and the server's signature shows where it came from. The source's next newer message on the key sets the state again, even one made before the due time that arrived late. A due time comes from the source, which knows its own schedule. A key that never got a first message has none, so it goes unnoticed.
 
-Views can **acknowledge** a topic, to say it's been seen, and **forget** it. The next message on an acknowledged key wakes the topic up, or, if the server's settings say so, only a message of a higher level than the one acknowledged. A forgotten topic leaves the views, keeps its history, stops waiting for its due time, and comes back with the next message on its key. Both are shared by every view.
+Views can **acknowledge** a topic, to say it's been seen, take that back with **unacknowledge**, and **forget** it. The next message on an acknowledged key wakes the topic up, or, if the server's settings say so, only a message of a higher level than the one acknowledged. A forgotten topic leaves the views, keeps its history, stops waiting for its due time, and comes back with the next message on its key. All three are shared by every view.
 
 ### Questions
 

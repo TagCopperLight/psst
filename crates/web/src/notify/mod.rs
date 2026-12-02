@@ -175,9 +175,15 @@ fn topic(store: &Store, out: &mut Vec<Payload>, topic: &Topic) -> Result<()> {
 }
 
 fn ask(store: &Store, out: &mut Vec<Payload>, record: &Record, message: &Message) -> Result<()> {
-    let tag = match &message.key {
-        Some(key) => topic_tag(&record.source, key),
-        None => format!("question:{}/{}", record.source, message.id),
+    let (tag, url) = match &message.key {
+        Some(key) => (
+            topic_tag(&record.source, key),
+            format!("/topic/{}/{}", path(&record.source), path(key)),
+        ),
+        None => (
+            format!("question:{}/{}", record.source, message.id),
+            format!("/question/{}/{}", path(&record.source), message.id),
+        ),
     };
     let new = store.see_question(&record.source, message.id, &tag)?;
     let muted = store
@@ -185,7 +191,6 @@ fn ask(store: &Store, out: &mut Vec<Payload>, record: &Record, message: &Message
         .lowest(&record.source, message.key.as_deref())
         .is_none();
     if new && !muted {
-        let url = format!("/question/{}/{}", path(&record.source), message.id);
         out.push(show(tag, message, &record.source, url));
     }
     Ok(())

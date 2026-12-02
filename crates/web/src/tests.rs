@@ -119,10 +119,5 @@ async fn notifies_what_arrived_after_the_last_handled_message() {
     source.send(&question_on("drift")).await.unwrap();
     let asked = phone.next().await;
     assert_eq!(asked["tag"], "topic:laptop/drift");
-    assert!(
-        asked["url"]
-            .as_str()
-            .unwrap()
-            .starts_with("/question/laptop/")
-    );
+    assert_eq!(asked["url"], "/topic/laptop/drift");
 }

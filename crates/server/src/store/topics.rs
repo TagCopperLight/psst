@@ -117,11 +117,17 @@ impl Store {
         Ok(marked)
     }
 
-    pub fn acknowledge(&mut self, source: &str, key: &str) -> Result<Option<Topic>> {
+    pub fn acknowledge(
+        &mut self,
+        source: &str,
+        key: &str,
+        acknowledged: bool,
+    ) -> Result<Option<Topic>> {
         let tx = self.db.transaction()?;
         tx.execute(
-            "UPDATE topics SET acknowledged = level WHERE source = ?1 AND key = ?2",
-            params![source, key],
+            "UPDATE topics SET acknowledged = CASE WHEN ?3 THEN level END
+             WHERE source = ?1 AND key = ?2",
+            params![source, key, acknowledged],
         )?;
         let topic = read_topic(&tx, source, key)?;
         tx.commit()?;

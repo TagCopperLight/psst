@@ -3,7 +3,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use ssh_key::rand_core::{OsRng, RngCore};
 
-use crate::{Message, Signable};
+use crate::{Level, Message, Signable};
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -59,4 +59,12 @@ pub struct Topic {
     pub state: Record,
     pub acknowledged: bool,
     pub forgotten: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Activity {
+    pub source: String,
+    pub key: String,
+    pub bins: Vec<Option<Level>>,
 }

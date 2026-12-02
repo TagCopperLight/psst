@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use psst_protocol::{Challenge, End, Event, Level, Message, Reply, Request, Signed};
+use psst_protocol::{Challenge, End, Event, Level, Message, Reply, Request, Signed, Topic};
 use uuid::Uuid;
 
 use super::App;
@@ -59,16 +59,25 @@ impl App {
                     Err(error) => failed(format!("{error:#}")),
                 }
             }
+            Request::Activity { since, until, bins } => match store.activity(since, until, bins) {
+                Ok(topics) => Reply::Activity { topics },
+                Err(error) => failed(format!("{error:#}")),
+            },
             Request::Received { after, limit } => Reply::Messages {
                 messages: store.received(after, limit)?,
             },
-            Request::Acknowledge { source, key } => match store.acknowledge(&source, &key)? {
-                Some(topic) => {
-                    self.publish(Event::Topic(topic));
-                    Reply::Done
+            Request::Acknowledge { source, key } => {
+                match store.acknowledge(&source, &key, true)? {
+                    Some(topic) => self.changed(topic),
+                    None => no_topic(&source, &key),
                 }
-                None => no_topic(&source, &key),
-            },
+            }
+            Request::Unacknowledge { source, key } => {
+                match store.acknowledge(&source, &key, false)? {
+                    Some(topic) => self.changed(topic),
+                    None => no_topic(&source, &key),
+                }
+            }
             Request::Forget { source, key } => match store.forget(&source, &key)? {
                 Some(Forgotten { topic, ended }) => {
                     self.publish(Event::Topic(topic));
@@ -102,6 +111,11 @@ impl App {
                 }
             }
         })
+    }
+
+    fn changed(&self, topic: Topic) -> Reply {
+        self.publish(Event::Topic(topic));
+        Reply::Done
     }
 }
 

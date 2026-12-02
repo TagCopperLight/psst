@@ -4,9 +4,8 @@ use axum::{Json, extract::State};
 use psst_protocol::Level;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use webauthn_rs::prelude::PublicKeyCredential;
 
-use super::{ApiError, ApiResult, Session, auth::confirm};
+use super::{ApiError, ApiResult, Session};
 use crate::{app::App, notify::Rules};
 
 pub async fn rules(State(app): State<Arc<App>>, _: Session) -> ApiResult<Json<Rules>> {
@@ -15,17 +14,15 @@ pub async fn rules(State(app): State<Arc<App>>, _: Session) -> ApiResult<Json<Ru
 
 #[derive(Deserialize)]
 pub struct NewRules {
-    credential: PublicKeyCredential,
     rules: Rules,
 }
 
 pub async fn set_rules(
     State(app): State<Arc<App>>,
     session: Session,
-    Json(NewRules { credential, rules }): Json<NewRules>,
+    Json(NewRules { rules }): Json<NewRules>,
 ) -> ApiResult<Json<Value>> {
     let device = session.acting()?;
-    confirm(&app, device, &credential)?;
     app.store().set_rules(&rules)?;
     let summary = format!("{} changed the notification rules", device.name);
     app.report(Level::Info, None, summary)?;

@@ -51,6 +51,12 @@ async fn an_acknowledgement_reaches_every_view() {
     };
     assert_eq!(acting.request(acknowledge).await.unwrap(), Reply::Done);
     assert!(next_topic(&mut watching).await.acknowledged);
+    let unacknowledge = Request::Unacknowledge {
+        source: "laptop".into(),
+        key: "backup".into(),
+    };
+    assert_eq!(acting.request(unacknowledge).await.unwrap(), Reply::Done);
+    assert!(!next_topic(&mut watching).await.acknowledged);
     let unknown = Request::Forget {
         source: "laptop".into(),
         key: "nope".into(),
@@ -214,4 +220,59 @@ async fn lists_what_arrived_after_a_number_in_the_order_it_arrived() {
         .collect();
     assert_eq!(summaries, ["first", "second"]);
     assert_eq!(messages(&mut view, received(all[0].seq)).await, [second]);
+}
+
+#[tokio::test]
+async fn sums_up_each_topics_worst_level_over_time() {
+    let server = psst_e2e::start().await;
+    let mut source = server.source().await;
+    let until = Timestamp::now();
+    let since = until - SignedDuration::from_hours(4);
+    let at = |hours_ago: i64, level: Level, key: &str| {
+        let mut message = on_key(level, key);
+        message.time = until - SignedDuration::from_mins(hours_ago * 60 - 30);
+        message
+    };
+    for message in [
+        at(9, Level::Error, "backup"),
+        at(4, Level::Info, "backup"),
+        at(4, Level::Error, "backup"),
+        at(2, Level::Debug, "backup"),
+        at(1, Level::Warn, "disk"),
+        Message::new(Level::Error, "not a topic"),
+    ] {
+        source.send(&message).await.unwrap();
+    }
+    let mut view = server.view().await;
+    let request = Request::Activity {
+        since,
+        until,
+        bins: 4,
+    };
+    let Reply::Activity { topics } = view.request(request).await.unwrap() else {
+        panic!("no activity")
+    };
+    let bins: Vec<_> = topics
+        .iter()
+        .map(|topic| (topic.key.as_str(), topic.bins.clone()))
+        .collect();
+    assert_eq!(
+        bins,
+        [
+            (
+                "backup",
+                vec![Some(Level::Error), None, Some(Level::Debug), None]
+            ),
+            ("disk", vec![None, None, None, Some(Level::Warn)]),
+        ]
+    );
+    let backwards = Request::Activity {
+        since: until,
+        until: since,
+        bins: 4,
+    };
+    assert!(matches!(
+        view.request(backwards).await.unwrap(),
+        Reply::Failed { .. }
+    ));
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 
 import { ApiError, get, post } from "../api";
 import { logIn, pairWithExisting, register } from "../passkey";
-import { Button, fail, now } from "../ui";
+import { Button, fail } from "../ui";
 
 const POLL = 2000;
 
@@ -42,7 +42,7 @@ export function Frame({ children }: { children?: preact.ComponentChildren }) {
   return (
     <div class="entry">
       <img class="entry-logo" src="/wordmark.svg" alt="psst" />
-      {children}
+      {children && <div class="entry-body">{children}</div>}
     </div>
   );
 }
@@ -51,7 +51,6 @@ export function Login({ done }: { done: () => void }) {
   return (
     <Frame>
       <h1>Welcome back</h1>
-      <p class="dim">Your session ended. Your passkey opens a new one.</p>
       <Button class="primary" onClick={() => logIn().then(done)}>
         Log in with passkey
       </Button>
@@ -94,7 +93,6 @@ export function Pair({ done }: { done: () => void }) {
     return (
       <Frame>
         <h1>Add psst to your home screen</h1>
-        <p class="dim">On an iPhone, only the home screen app can notify you.</p>
         <ol class="steps">
           <li>Tap Share in Safari's toolbar.</li>
           <li>Choose Add to Home Screen.</li>
@@ -112,7 +110,9 @@ export function Pair({ done }: { done: () => void }) {
             <Button class="primary" onClick={() => pairWithExisting().then(done)}>
               Use your passkey
             </Button>
-            <Button onClick={() => register().then(done)}>Create a passkey on this device</Button>
+            <Button class="quiet" onClick={() => register().then(done)}>
+              Create a passkey on this device instead
+            </Button>
           </>
         ) : (
           <Button class="primary" onClick={() => register().then(done)}>
@@ -123,32 +123,27 @@ export function Pair({ done }: { done: () => void }) {
     );
   }
   if (!pairing) return <Frame />;
-  const minutes = Math.max(0, Math.ceil((pairing.expires * 1000 - Math.max(now.value, Date.now())) / 60_000));
   const command = `psst-web approve ${pairing.code}`;
   return (
     <Frame>
-      <h1>Add this device</h1>
-      <p>
-        {expired
-          ? "This code expired."
-          : `Within ${minutes} min, type this code in Settings on a device already in psst.`}
-      </p>
+      <h1>{expired ? "This code expired" : "Approve this code from Settings"}</h1>
       <p class={`code ${expired ? "gone" : ""}`} aria-label="Code">
         <span>{pairing.code.slice(0, 4)}</span>
         <span>{pairing.code.slice(4)}</span>
       </p>
-      {expired && (
+      {expired ? (
         <Button class="primary" onClick={start}>
           New code
         </Button>
+      ) : (
+        <>
+          <p class="or">or, for the first device</p>
+          <div class="command">
+            <code>{command}</code>
+            <Button onClick={() => navigator.clipboard.writeText(command)}>Copy</Button>
+          </div>
+        </>
       )}
-      <div class="first">
-        <p class="dim small">First device? Run this in the web app's container:</p>
-        <div class="command">
-          <code>{command}</code>
-          <Button onClick={() => navigator.clipboard.writeText(command)}>Copy</Button>
-        </div>
-      </div>
     </Frame>
   );
 }

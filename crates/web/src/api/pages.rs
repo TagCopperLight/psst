@@ -4,7 +4,7 @@ use axum::{
     Json,
     extract::{Query, State},
 };
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use psst_protocol::{Level, Reply, Request};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -65,6 +65,26 @@ fn words(text: &str) -> Option<String> {
 }
 
 #[derive(Deserialize)]
+pub struct ActivityQuery {
+    days: u16,
+    bins: u32,
+}
+
+pub async fn activity(
+    State(app): State<Arc<App>>,
+    _: Session,
+    Query(ActivityQuery { days, bins }): Query<ActivityQuery>,
+) -> ApiResult<Json<Value>> {
+    let until = Timestamp::now();
+    let since = until - SignedDuration::from_hours(24 * i64::from(days));
+    let Reply::Activity { topics } = ask(&app, Request::Activity { since, until, bins }).await?
+    else {
+        return Err(unexpected());
+    };
+    Ok(Json(json!({ "topics": topics })))
+}
+
+#[derive(Deserialize)]
 pub struct TopicId {
     source: String,
     key: String,
@@ -77,6 +97,15 @@ pub async fn acknowledge(
 ) -> ApiResult<Json<Value>> {
     session.acting()?;
     act(&app, Request::Acknowledge { source, key }).await
+}
+
+pub async fn unacknowledge(
+    State(app): State<Arc<App>>,
+    session: Session,
+    Json(TopicId { source, key }): Json<TopicId>,
+) -> ApiResult<Json<Value>> {
+    session.acting()?;
+    act(&app, Request::Unacknowledge { source, key }).await
 }
 
 pub async fn forget(

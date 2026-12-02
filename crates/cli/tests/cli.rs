@@ -25,7 +25,7 @@ fn psst(server: &TestServer, args: &[&str]) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lists_acknowledges_and_forgets_topics() {
+async fn lists_acknowledges_unacknowledges_and_forgets_topics() {
     let server = psst_e2e::start().await;
     let mut message = Message::new(Level::Error, "backup failed");
     message.key = Some("backup".into());
@@ -38,6 +38,9 @@ async fn lists_acknowledges_and_forgets_topics() {
     );
     psst(&server, &["ack", "laptop", "backup"]);
     assert!(psst(&server, &["topics"]).starts_with("✓ error"));
+    psst(&server, &["unack", "laptop", "backup"]);
+    assert!(psst(&server, &["topics"]).starts_with("  error"));
+    psst(&server, &["ack", "laptop", "backup"]);
     assert!(psst(&server, &["history", "laptop"]).contains("error  laptop/backup  backup failed"));
     assert!(psst(&server, &["history", "--search", "failed"]).contains("backup failed"));
     psst(&server, &["forget", "laptop", "backup"]);

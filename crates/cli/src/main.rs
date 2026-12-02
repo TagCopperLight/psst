@@ -42,6 +42,8 @@ enum Command {
     },
     #[command(about = "Mark a topic as seen")]
     Ack { source: String, key: String },
+    #[command(about = "Undo an ack, so the topic needs someone again")]
+    Unack { source: String, key: String },
     #[command(about = "Hide a topic until its next message")]
     Forget { source: String, key: String },
     #[command(about = "List the questions waiting for an answer")]
@@ -91,6 +93,7 @@ async fn main() -> Result<()> {
             limit,
         },
         Command::Ack { source, key } => Request::Acknowledge { source, key },
+        Command::Unack { source, key } => Request::Unacknowledge { source, key },
         Command::Forget { source, key } => Request::Forget { source, key },
         Command::Questions => Request::Questions,
         Command::Answer {
@@ -116,6 +119,7 @@ async fn main() -> Result<()> {
             }
         }
         Reply::Done => {}
+        Reply::Activity { .. } => bail!("the server answered with activity no one asked for"),
         Reply::Failed { reason } => bail!(reason),
     }
     Ok(())

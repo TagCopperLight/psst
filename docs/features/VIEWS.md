@@ -12,9 +12,9 @@ How views read messages and act on them. Part of [PSST](../PSST.md).
 
 ### What the server offers
 
-The server gives each view a live feed of what changes: new messages, topic states, acknowledgements, forgotten topics and question outcomes. A view can also list the topics and the questions still open, and page through every message, newest first, filtered by source, key, lowest level and text. The server numbers messages in the order it takes them, so a view that was away asks for everything after the last number it saw.
+The server gives each view a live feed of what changes: new messages, topic states, acknowledgements, forgotten topics and question outcomes. A view can also list the topics and the questions still open, and page through every message, newest first, filtered by source, key, lowest level and text, and sum up each topic's activity as its worst level in each slice of a time span. The server numbers messages in the order it takes them, so a view that was away asks for everything after the last number it saw.
 
-A view acts on the server with four actions: **acknowledge** or **forget** a topic, **answer** or **dismiss** a question ([PROTOCOL](PROTOCOL.md)).
+A view acts on the server with five actions: **acknowledge**, **unacknowledge** or **forget** a topic, **answer** or **dismiss** a question ([PROTOCOL](PROTOCOL.md)).
 
 ### Keys
 

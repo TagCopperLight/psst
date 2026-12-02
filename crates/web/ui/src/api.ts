@@ -1,4 +1,4 @@
-import { online, stale } from "./state";
+import { online } from "./state";
 
 export class ApiError extends Error {
   constructor(
@@ -22,9 +22,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     online.value = false;
     throw new ApiError(0, "No connection to the web app");
   }
-  const cached = response.headers.get("x-psst-cached");
-  online.value = cached !== "offline";
-  stale.value = cached ? Date.parse(response.headers.get("date") ?? "") || stale.value : null;
+  online.value = response.headers.get("x-psst-cached") !== "offline";
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(response.status, data.error ?? response.statusText, data);
   return data as T;

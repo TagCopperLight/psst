@@ -8,10 +8,15 @@ import { Question } from "./pages/question";
 import { Settings } from "./pages/settings";
 import { Timeline } from "./pages/timeline";
 import { Topic } from "./pages/topic";
+import { Topics } from "./pages/topics";
 import { location } from "./router";
-import { connected, events, load, me, online } from "./state";
+import { connected, cut, events, load, loaded, me } from "./state";
 import type { Me } from "./types";
 import { Button, fail, Toasts } from "./ui";
+import "@fontsource/instrument-serif/400.css";
+import "@fontsource/instrument-serif/400-italic.css";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./style.css";
 
 type Gate = { kind: "checking" } | { kind: "in" } | { kind: "login" } | { kind: "pair" } | { kind: "unreachable" };
@@ -77,33 +82,35 @@ function Gated() {
 
 const NAV = [
   ["/", "Home"],
+  ["/topics", "Topics"],
   ["/timeline", "Timeline"],
   ["/settings", "Settings"],
 ] as const;
 
+const section = (path: string) => (path.startsWith("/topic/") ? "/topics" : path);
+
 function Shell() {
   const path = location.value.path;
-  const [name, text] = !online.value ? ["bad", "offline"] : connected.value ? ["ok", "live"] : ["bad", "no server"];
   return (
     <>
       <header class="top">
         <a class="brand" href="/" aria-label="psst home">
-          <img src="/mark.svg" alt="" />
-          <span>psst</span>
+          <img src="/wordmark.svg" alt="" />
         </a>
         <nav>
           {NAV.map(([href, label]) => (
-            <a href={href} class={path === href ? "active" : ""}>
+            <a href={href} class={section(path) === href ? "active" : ""}>
               {label}
             </a>
           ))}
         </nav>
-        <span class={`status ${name}`} role="status" aria-label={text} title={text}>
-          <span class="dot" />
-          <span class="label">[{text}]</span>
-        </span>
       </header>
-      <main>
+      {cut.value && (
+        <p class="cut" role="status">
+          <span>{cut.value}</span>
+        </p>
+      )}
+      <main class={cut.value && loaded.value ? "dimmed" : undefined}>
         <Page path={path} />
       </main>
     </>
@@ -112,13 +119,14 @@ function Shell() {
 
 function Page({ path }: { path: string }) {
   if (path === "/") return <Home />;
+  if (path === "/topics") return <Topics />;
   if (path === "/timeline") return <Timeline />;
   if (path === "/settings") return <Settings />;
   const topic = path.match(/^\/topic\/([^/]+)\/(.+)$/);
   if (topic) return <Topic source={decodeURIComponent(topic[1])} topicKey={decodeURIComponent(topic[2])} />;
   const question = path.match(/^\/question\/([^/]+)\/([0-9a-f-]+)$/);
   if (question) return <Question source={decodeURIComponent(question[1])} id={question[2]} />;
-  return <p class="dim">Nothing here.</p>;
+  return <p class="empty">Nothing here</p>;
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(console.error);

@@ -1,7 +1,8 @@
 import { signal } from "@preact/signals";
 import type { ButtonHTMLAttributes, ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
+import { Diff } from "./diff";
 import type { Level, Message } from "./types";
 
 export const now = signal(Date.now());
@@ -33,11 +34,16 @@ export function When({ time }: { time: string }) {
   );
 }
 
+export const clock = (time: string) => new Date(parseTime(time)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+export const fullTime = (time: string) =>
+  new Date(parseTime(time)).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+
 export function Section({ id, title, tools, children }: { id?: string; title: string; tools?: ComponentChildren; children: ComponentChildren }) {
   return (
     <section class="section" id={id}>
       <div class="section-head">
-        <h2>[{title}]</h2>
+        <h2>{title}</h2>
         {tools && <div class="tools">{tools}</div>}
       </div>
       {children}
@@ -45,14 +51,210 @@ export function Section({ id, title, tools, children }: { id?: string; title: st
   );
 }
 
-export const LevelTag = ({ level }: { level: Level | "ask" }) => <span class={`level ${level}`}>{level}</span>;
+export interface Filter {
+  label: string;
+  control: ComponentChildren;
+}
 
-export function Fact({ name, children }: { name: string; children: ComponentChildren }) {
+interface PageHeadProps {
+  title: string;
+  search: ComponentChildren;
+  filters: Filter[];
+  active: boolean;
+  reset: () => unknown;
+}
+
+export function PageHead({ title, search, filters, active, reset }: PageHeadProps) {
+  const head = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  useEffect(() => {
+    const root = document.documentElement.style;
+    const watch = new ResizeObserver(([entry]) => root.setProperty("--head", `${entry.borderBoxSize[0].blockSize}px`));
+    watch.observe(head.current!);
+    return () => {
+      watch.disconnect();
+      root.removeProperty("--head");
+    };
+  }, []);
   return (
-    <div class="kv">
-      <span class="k">{name}</span>
-      <span class="v">{children}</span>
+    <div class="page-head" ref={head}>
+      <h1 class="page-title nav-title">{title}</h1>
+      <div class="filters">
+        {search}
+        <div class="filters-more">{filters.map((filter) => filter.control)}</div>
+        <button type="button" class={`button icon filters-toggle ${active ? "on" : ""}`} aria-label="Filters" title="Filters" onClick={() => setOpen(true)}>
+          <FiltersIcon />
+        </button>
+      </div>
+      {open && (
+        <Sheet label="Filters" close={close} bare>
+          <div class="sheet-filters-head">
+            <h2>Filters</h2>
+            {active && (
+              <button type="button" class="button quiet" onClick={reset}>
+                Reset
+              </button>
+            )}
+          </div>
+          {filters.map((filter) => (
+            <div class="field">
+              <p class="field-label">{filter.label}</p>
+              {filter.control}
+            </div>
+          ))}
+          <Button class="primary sheet-done" onClick={close}>
+            Done
+          </Button>
+        </Sheet>
+      )}
     </div>
+  );
+}
+
+export type Tone = Level | "ask";
+
+export const Dot = ({ tone, hollow = false }: { tone: Tone; hollow?: boolean }) => (
+  <span class={`dot ${tone} ${hollow ? "hollow" : ""}`} title={hollow ? `${tone}, acknowledged` : tone} />
+);
+
+export const Check = () => (
+  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+    <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+const FiltersIcon = () => (
+  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+    <path d="M3 5h14M6 10h8M9 15h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+  </svg>
+);
+
+export const Close = () => (
+  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+    <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+  </svg>
+);
+
+export const Pen = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+    <path d="M4 16l1-4 8-8 3 3-8 8zM11.5 5.5l3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+export const Eye = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+    <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="10" cy="10" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+  </svg>
+);
+
+export const Bell = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+    <path d="M5 8a5 5 0 0110 0v3l1.5 2.5h-13L5 11zM8.5 16a1.5 1.5 0 003 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+export const BellOff = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+    <path d="M5 8a5 5 0 0110 0v3l1.5 2.5h-13L5 11zM8.5 16a1.5 1.5 0 003 0M3 3l14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+export const Next = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+    <path d="M8 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+export const More = () => (
+  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+    <path d="M5 10h.01M10 10h.01M15 10h.01" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+  </svg>
+);
+
+export const Trash = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+    <path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+export const Undo = () => (
+  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+    <path d="M7.5 5L4 8.5 7.5 12M4.5 8.5h7a4 4 0 010 8H9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+interface CardProps {
+  tone: Tone;
+  head: ComponentChildren;
+  time: ComponentChildren;
+  summary: string;
+  href?: string;
+  action?: ComponentChildren;
+  children?: ComponentChildren;
+}
+
+export function Card({ tone, head, time, summary, href, action, children }: CardProps) {
+  return (
+    <div class={`card tinted ${tone}`}>
+      {href && <a class="card-link" href={href} aria-label={summary} />}
+      <span class="card-top">
+        <span class="card-head">{head}</span>
+        <span class="card-time">{time}</span>
+      </span>
+      <p class="card-summary">{summary}</p>
+      {action}
+      {children && <div class="card-more">{children}</div>}
+    </div>
+  );
+}
+
+export const Strip = ({ bins }: { bins: (Tone | null)[] }) => (
+  <span class="strip" aria-hidden="true">
+    {bins.map((level) => (
+      <i class={level ?? "none"} />
+    ))}
+  </span>
+);
+
+const narrow = matchMedia("(max-width: 700px)");
+export const phone = signal(narrow.matches);
+narrow.addEventListener("change", (event) => (phone.value = event.matches));
+
+export function Line({ title, detail, onClick, children }: { title: ComponentChildren; detail?: ComponentChildren; onClick?: () => unknown; children?: ComponentChildren }) {
+  const inside = (
+    <>
+      <div class="line-text">
+        <span class="line-title">{title}</span>
+        {detail && <span class="line-detail">{detail}</span>}
+      </div>
+      {children && <div class="line-end">{children}</div>}
+    </>
+  );
+  return onClick ? (
+    <button type="button" class="line line-button" onClick={onClick}>
+      {inside}
+    </button>
+  ) : (
+    <div class="line">{inside}</div>
+  );
+}
+
+export function Switch({ label, on, onChange, disabled = false }: { label: string; on: boolean; onChange: (on: boolean) => unknown; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} class={`switch ${on ? "on" : ""}`} disabled={disabled} onClick={() => onChange(!on)}>
+      <span />
+    </button>
+  );
+}
+
+export function Fact({ name, children }: { name: ComponentChildren; children: ComponentChildren }) {
+  return (
+    <>
+      <dt>{name}</dt>
+      <dd>{children}</dd>
+    </>
   );
 }
 
@@ -67,18 +269,7 @@ export function MessageBody({ message }: { message: Message }) {
   const data = decode(content.data);
   if (content.type.startsWith("text/")) {
     const text = new TextDecoder().decode(data);
-    if (content.type === "text/x-diff") {
-      return (
-        <pre class="body-text">
-          {text.replace(/\n$/, "").split("\n").map((line) => (
-            <span class={line.startsWith("@@") ? "diff-hunk" : line.startsWith("+") ? "diff-add" : line.startsWith("-") ? "diff-del" : ""}>
-              {line}
-              {"\n"}
-            </span>
-          ))}
-        </pre>
-      );
-    }
+    if (content.type === "text/x-diff") return <Diff text={text} />;
     return <pre class="body-text">{text}</pre>;
   }
   const href = URL.createObjectURL(new Blob([data], { type: content.type }));
@@ -93,22 +284,32 @@ type Toast = { id: number; text: string; good: boolean };
 const toasts = signal<Toast[]>([]);
 let toastId = 0;
 
+const dismiss = (id: number) => (toasts.value = toasts.value.filter((one) => one.id !== id));
+
 function toast(text: string, good: boolean) {
   const id = ++toastId;
   toasts.value = [...toasts.value, { id, text, good }];
-  setTimeout(() => (toasts.value = toasts.value.filter((one) => one.id !== id)), 6000);
+  if (good) setTimeout(() => dismiss(id), 6000);
 }
 
 export const fail = (error: unknown) => toast(error instanceof Error ? error.message : String(error), false);
 export const done = (text: string) => toast(text, true);
 
 export const Toasts = () => (
-  <div class="toasts" role="status">
-    {toasts.value.map((one) => (
-      <div class={`toast ${one.good ? "good" : ""}`} key={one.id}>
-        {one.text}
-      </div>
-    ))}
+  <div class="toasts">
+    {toasts.value.map((one) =>
+      one.good ? (
+        <div class="toast" role="status" key={one.id}>
+          {one.text}
+        </div>
+      ) : (
+        <div class="toast bad" role="alert" key={one.id}>
+          <button type="button" title="Dismiss" onClick={() => dismiss(one.id)}>
+            {one.text}
+          </button>
+        </div>
+      ),
+    )}
   </div>
 );
 
@@ -116,7 +317,7 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick"> & {
   onClick: () => Promise<unknown> | unknown;
 };
 
-export function Button({ onClick, disabled, children, ...props }: ButtonProps) {
+export function Button({ onClick, disabled, children, class: extra, ...props }: ButtonProps) {
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
@@ -129,7 +330,7 @@ export function Button({ onClick, disabled, children, ...props }: ButtonProps) {
     }
   };
   return (
-    <button type="button" {...props} disabled={Boolean(disabled) || busy} aria-busy={busy} onClick={run}>
+    <button type="button" {...props} class={`button ${extra ?? ""}`} disabled={Boolean(disabled) || busy} aria-busy={busy} onClick={run}>
       {children}
     </button>
   );
@@ -139,7 +340,7 @@ export function Confirm({ onClick, children }: { onClick: () => Promise<unknown>
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <button type="button" class="danger" onClick={() => setAsking(true)}>
+      <button type="button" class="button danger" onClick={() => setAsking(true)}>
         {children}
       </button>
     );
@@ -149,23 +350,171 @@ export function Confirm({ onClick, children }: { onClick: () => Promise<unknown>
       <Button class="danger sure" onClick={onClick}>
         Confirm {children}
       </Button>
-      <button type="button" onClick={() => setAsking(false)}>
+      <button type="button" class="button" onClick={() => setAsking(false)}>
         Cancel
       </button>
     </span>
   );
 }
 
-export function Loading() {
+export function Loading({ children = <p class="empty">Loading</p> }: { children?: ComponentChildren }) {
   const [shown, setShown] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setShown(true), 150);
     return () => clearTimeout(timer);
   }, []);
-  return shown ? <p class="empty">Loading</p> : null;
+  return shown ? <>{children}</> : null;
 }
 
+export const SkeletonCards = ({ count }: { count: number }) => (
+  <div class="cards" aria-label="Loading">
+    {Array.from({ length: count }, () => (
+      <div class="card tinted skeleton">
+        <span class="card-top">
+          <i class="bone bone-head" />
+          <i class="bone bone-time" />
+        </span>
+        <i class="bone bone-summary" />
+      </div>
+    ))}
+  </div>
+);
+
 export const Empty = ({ children }: { children: ComponentChildren }) => <p class="empty">{children}</p>;
+
+function usePopover() {
+  const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const menu = box.current?.querySelector<HTMLElement>(".picker-menu");
+    if (!open || !menu || getComputedStyle(menu).position !== "absolute") return setUp(false);
+    const button = box.current!.getBoundingClientRect();
+    const bar = document.querySelector("nav");
+    const floor = bar && getComputedStyle(bar).position === "fixed" ? bar.getBoundingClientRect().top : innerHeight;
+    const below = floor - button.bottom;
+    setUp(menu.offsetHeight + 8 > below && button.top > below);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: Event) => box.current?.contains(event.target as Node) || setOpen(false);
+    const key = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    box.current?.querySelector<HTMLElement>("[aria-selected=true], [role=menuitemradio]")?.focus({ preventScroll: true });
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  const move = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = [...box.current!.querySelectorAll<HTMLElement>("[role=option], [role^=menuitem]")];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  };
+  return { open, setOpen, up, box, move };
+}
+
+export function Picker<T>({ label, options, value, onChange, disabled = false }: { label: string; options: [T, string][]; value: T; onChange: (value: T) => unknown; disabled?: boolean }) {
+  const { open, setOpen, up, box, move } = usePopover();
+  const current = options.find(([option]) => option === value)?.[1] ?? "";
+  if (disabled) return <span class="picker-value">{current}</span>;
+  return (
+    <span class="picker" ref={box}>
+      <button type="button" class="picker-button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {options.map(([option, text]) => (
+          <span class={`picker-label ${option === value ? "on" : ""}`} aria-hidden={option !== value}>
+            {text}
+          </span>
+        ))}
+      </button>
+      {open && (
+        <span class={`picker-menu ${up ? "up" : ""}`} role="listbox" aria-label={label} onKeyDown={move}>
+          <span class="picker-options" ref={hint} onScroll={(event) => hint(event.currentTarget)}>
+          {options.map(([option, text]) => (
+            <button
+              type="button"
+              role="option"
+              aria-selected={option === value}
+              onClick={() => {
+                setOpen(false);
+                if (option !== value) onChange(option);
+              }}
+            >
+              {text}
+            </button>
+          ))}
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function Menu({ label, face, children }: { label: string; face?: ComponentChildren; children: (close: () => void) => ComponentChildren }) {
+  const { open, setOpen, up, box, move } = usePopover();
+  return (
+    <span class="picker" ref={box}>
+      <button type="button" class={`button menu-button ${face ? "" : "icon"}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {face}
+        <More />
+      </button>
+      {open && (
+        <span class={`picker-menu menu ${up ? "up" : ""}`} role="menu" aria-label={label} onKeyDown={move}>
+          <span class="picker-options">{children(() => setOpen(false))}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function hint(list: HTMLElement | null) {
+  if (!list) return;
+  list.classList.toggle("above", list.scrollTop > 0);
+  list.classList.toggle("below", list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+}
+
+const FOCUSABLE = "a[href], button:not(:disabled), input, [tabindex='0']";
+
+export function Sheet({ label, close, bare = false, children }: { label: string; close: () => unknown; bare?: boolean; children: ComponentChildren }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    if (!sheet.current?.contains(document.activeElement)) sheet.current?.focus();
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+      if (event.key !== "Tab" || !sheet.current) return;
+      const inside = [...sheet.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const edge = event.shiftKey ? inside[0] : inside.at(-1);
+      if (document.activeElement === edge || !sheet.current.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? inside.at(-1) : inside[0])?.focus();
+      }
+    };
+    document.addEventListener("keydown", key);
+    document.body.classList.add("sheet-open");
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.body.classList.remove("sheet-open");
+      opener?.focus();
+    };
+  }, [close]);
+  return (
+    <div class="sheet-layer">
+      <div class="sheet-backdrop" onClick={close} />
+      <div class={`sheet ${bare ? "bare" : ""}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={sheet}>
+        {!bare && (
+          <button type="button" class="sheet-close" aria-label="Close" onClick={close}>
+            <Close />
+          </button>
+        )}
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function Seg<T>({ label, options, value, onChange }: { label: string; options: [T, string][]; value: T; onChange: (value: T) => unknown }) {
   return (
