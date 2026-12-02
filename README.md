@@ -4,6 +4,8 @@
 
 psst gathers the messages of apps, scripts and machines in one server. You read them from any device, and answer the program that asked. A program that doesn't know psst still reports through the snitch, which runs scripts that read its logs and container events.
 
+![The web app's home page, with questions and problems waiting](assets/home.png)
+
 [The design](docs/PSST.md) describes how it works.
 
 ## Run it
