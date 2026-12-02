@@ -2512,7 +2512,7 @@ dependencies = [
 
 [[package]]
 name = "psst-cli"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2528,7 +2528,7 @@ dependencies = [
 
 [[package]]
 name = "psst-client"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -2543,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "psst-e2e"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "futures-util",
  "jiff 1.0.3",
@@ -2559,7 +2559,7 @@ dependencies = [
 
 [[package]]
 name = "psst-protocol"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2574,7 +2574,7 @@ dependencies = [
 
 [[package]]
 name = "psst-relay"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "psst-client",
@@ -2589,7 +2589,7 @@ dependencies = [
 
 [[package]]
 name = "psst-server"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2606,7 +2606,7 @@ dependencies = [
 
 [[package]]
 name = "psst-snitch"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2625,7 +2625,7 @@ dependencies = [
 
 [[package]]
 name = "psst-web"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",
