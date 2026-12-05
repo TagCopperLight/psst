@@ -1,4 +1,5 @@
 use std::{
+    collections::VecDeque,
     convert::Infallible,
     process::{ExitStatus, Stdio},
     sync::Arc,
@@ -7,8 +8,13 @@ use std::{
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
-use psst_protocol::{Level, Message, SourceDown, random_token};
-use tokio::{io::AsyncWriteExt, process::Command as Process, sync::oneshot, time::sleep};
+use psst_protocol::{Body, Level, Message, SourceDown, random_token};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::Command as Process,
+    sync::oneshot,
+    time::sleep,
+};
 
 use super::Daemon;
 use crate::{
@@ -19,6 +25,8 @@ use crate::{
 };
 
 const RESTART_DELAY: Duration = Duration::from_secs(5);
+const RECOVERY_DELAY: Duration = Duration::from_secs(30);
+const MAX_STDERR: usize = 16 * 1024;
 
 impl Daemon {
     pub(super) async fn schedule(self: Arc<Self>, script: Script) -> Infallible {
@@ -30,8 +38,12 @@ impl Daemon {
         };
         loop {
             if let Err(error) = self.wait_for_next_run(&script.name, when).await {
-                self.report(format!("Can't schedule {:?}: {error:#}", script.name))
-                    .await;
+                self.fail(
+                    &script.name,
+                    format!("Can't schedule {:?}: {error:#}", script.name),
+                    None,
+                )
+                .await;
                 sleep(RESTART_DELAY).await;
                 continue;
             }
@@ -56,15 +68,35 @@ impl Daemon {
     }
 
     pub(super) async fn run_script(&self, script: &Script, command: &str, stdin: Option<Vec<u8>>) {
-        match self.run(script, command, stdin).await {
-            Ok(status) if status.success() => {}
-            Ok(status) => {
-                self.report(format!("{:?} ended with {status}", script.name))
-                    .await
+        let long_running = script.when.is_none() && stdin.is_none();
+        match self.run(script, command, stdin, long_running).await {
+            Ok((status, _)) if status.success() => {
+                if self.failing().remove(&script.name) {
+                    self.report(
+                        &script.name,
+                        Level::Info,
+                        format!("{:?} succeeded", script.name),
+                        None,
+                    )
+                    .await;
+                }
+            }
+            Ok((status, stderr)) => {
+                let body = stderr_body(&stderr);
+                self.fail(
+                    &script.name,
+                    format!("{:?} ended with {status}", script.name),
+                    body,
+                )
+                .await
             }
             Err(error) => {
-                self.report(format!("Can't run {:?}: {error:#}", script.name))
-                    .await
+                self.fail(
+                    &script.name,
+                    format!("Can't run {:?}: {error:#}", script.name),
+                    None,
+                )
+                .await
             }
         }
     }
@@ -74,7 +106,8 @@ impl Daemon {
         script: &Script,
         command: &str,
         stdin: Option<Vec<u8>>,
-    ) -> Result<ExitStatus> {
+        long_running: bool,
+    ) -> Result<(ExitStatus, Vec<u8>)> {
         let secret = random_token();
         let mut process = as_user(&script.user, command)?;
         process
@@ -85,24 +118,81 @@ impl Daemon {
             } else {
                 Stdio::null()
             })
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         self.runs().insert(secret.clone(), script.name.clone());
         let ran = async {
             let mut child = process.spawn()?;
+            let mut err = child.stderr.take().context("no stderr")?;
+            let tail = tokio::spawn(async move {
+                let mut ring = VecDeque::new();
+                let mut chunk = [0u8; 4096];
+                let mut out = tokio::io::stderr();
+                loop {
+                    let read = match err.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => read,
+                    };
+                    let _ = out.write_all(&chunk[..read]).await;
+                    let slice = &chunk[..read];
+                    if slice.len() >= MAX_STDERR {
+                        ring.clear();
+                        ring.extend(&slice[slice.len() - MAX_STDERR..]);
+                    } else {
+                        let extra = ring
+                            .len()
+                            .saturating_add(slice.len())
+                            .saturating_sub(MAX_STDERR);
+                        ring.drain(..extra);
+                        ring.extend(slice);
+                    }
+                }
+                Vec::from(ring)
+            });
             if let Some(input) = stdin {
                 let mut pipe = child.stdin.take().context("no stdin")?;
                 pipe.write_all(&input).await?;
             }
-            Ok(child.wait().await?)
+            let status = if long_running && self.failing().contains(&script.name) {
+                tokio::select! {
+                    status = child.wait() => status?,
+                    () = sleep(RECOVERY_DELAY) => {
+                        if self.failing().remove(&script.name) {
+                            self.report(
+                                &script.name,
+                                Level::Info,
+                                format!("{:?} is running again", script.name),
+                                None,
+                            )
+                            .await;
+                        }
+                        child.wait().await?
+                    }
+                }
+            } else {
+                child.wait().await?
+            };
+            let stderr = tail.await.unwrap_or_default();
+            Ok((status, stderr))
         }
         .await;
         self.runs().remove(&secret);
         ran
     }
 
-    pub(super) async fn report(&self, summary: String) {
-        eprintln!("snitch: {summary}");
-        if let Err(error) = self.send(Message::new(Level::Warn, summary)).await {
+    async fn fail(&self, script: &str, summary: String, body: Option<Body>) {
+        self.failing().insert(script.to_owned());
+        self.report(script, Level::Warn, summary, body).await;
+    }
+
+    async fn report(&self, script: &str, level: Level, summary: String, body: Option<Body>) {
+        if level != Level::Info {
+            eprintln!("snitch: {summary}");
+        }
+        let mut message = Message::new(level, summary);
+        message.key = Some(format!("snitch/{script}"));
+        message.body = body;
+        if let Err(error) = self.send(message).await {
             eprintln!("snitch: could not report it: {error:#}");
         }
     }
@@ -112,6 +202,15 @@ impl Daemon {
         self.up.send(Up::Send(message, reply)).await?;
         receive.await?
     }
+}
+
+fn stderr_body(bytes: &[u8]) -> Option<Body> {
+    let text = String::from_utf8_lossy(bytes);
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| Body {
+        media_type: "text/plain".into(),
+        data: trimmed.as_bytes().to_vec(),
+    })
 }
 
 fn as_user(user: &str, command: &str) -> Result<Process> {

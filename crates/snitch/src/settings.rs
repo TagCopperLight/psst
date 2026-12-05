@@ -74,6 +74,10 @@ impl Settings {
                 script.name
             );
             ensure!(
+                script.name != "snitch",
+                "the name \"snitch\" is reserved for the snitch itself"
+            );
+            ensure!(
                 names.insert(&script.name),
                 "two scripts are called {:?}",
                 script.name

@@ -15,6 +15,13 @@ async fn refuses_a_view_whose_key_isnt_listed() {
         .err()
         .unwrap();
     assert!(format!("{error:#}").contains("bad signature"), "{error:#}");
+    let mut view = server.view().await;
+    let listed = topics(&mut view).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (listed[0].source.as_str(), listed[0].key.as_str()),
+        ("server", "views")
+    );
 }
 
 #[tokio::test]
@@ -198,6 +205,12 @@ async fn filters_every_source_by_lowest_level() {
     assert!(found.contains(&(Level::Warn, "warn".into())));
     assert!(found.iter().any(|(level, summary)| *level == Level::Warn
         && summary.starts_with("Dropped a message from \"stranger\"")));
+    let listed = topics(&mut view).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (listed[0].source.as_str(), listed[0].key.as_str()),
+        ("server", "sources")
+    );
 }
 
 #[tokio::test]

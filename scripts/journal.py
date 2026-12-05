@@ -10,15 +10,21 @@ UNIT_FAILED = "d9b373ed55a64feb8242e02dbe79a49c"
 UNIT_STARTED = "39f53479d3a045ac8e11786248231fbf"
 UNIT_SUCCEEDED = "7ad2d189f7e94e70a38c781354912448"
 TIMER_MARGIN = 3600
+LOG_LINES = 50
+MAX_BODY = 16384
 
 
 class Journal:
-    def __init__(self, programs: dict[str, list[str]], failed: set[str]):
+    def __init__(self, programs: dict[str, list[str]], failed: set[str], unit_log=None):
         self.programs = programs
         self.failed = failed
+        self.unit_log = unit_log or (lambda unit, invocation: None)
 
     def failed_reports(self) -> list[Report]:
-        return [unit_report(unit, "error", f"{unit} is failed") for unit in sorted(self.failed)]
+        return [
+            unit_report(unit, "error", f"{unit} is failed", self.unit_log(unit, None))
+            for unit in sorted(self.failed)
+        ]
 
     def read(self, entry: dict) -> tuple[Report, str | None] | None:
         field = lambda name: text(entry.get(name))
@@ -28,7 +34,8 @@ class Journal:
             if message_id == UNIT_FAILED:
                 self.failed.add(unit)
                 result = field("UNIT_RESULT") or "failed"
-                return unit_report(unit, "error", f"{unit} failed: {result}"), unit
+                body = self.unit_log(unit, field("INVOCATION_ID"))
+                return unit_report(unit, "error", f"{unit} failed: {result}", body), unit
             done = message_id == UNIT_SUCCEEDED or (
                 message_id == UNIT_STARTED and field("JOB_RESULT") == "done"
             )
@@ -52,8 +59,8 @@ class Journal:
         return report, None
 
 
-def unit_report(unit: str, level: str, summary: str) -> Report:
-    return Report(level, f"units/{unit}", summary)
+def unit_report(unit: str, level: str, summary: str, body: str | None = None) -> Report:
+    return Report(level, f"units/{unit}", summary, body=body)
 
 
 def level(priority: str | None) -> str:
@@ -97,13 +104,38 @@ def next_timer_run(unit: str) -> float | None:
     return float(seconds) if seconds.isdigit() else None
 
 
+def tail(text: str) -> str:
+    if len(text) <= MAX_BODY:
+        return text
+    trimmed = text[-MAX_BODY:]
+    newline = trimmed.find("\n")
+    return trimmed[newline + 1 :] if newline != -1 else trimmed
+
+
+def read_unit_log(unit: str, invocation: str | None) -> str | None:
+    queries = []
+    if invocation:
+        queries.append([f"_SYSTEMD_INVOCATION_ID={invocation}"])
+    queries.append([f"--unit={unit}"])
+    for selector in queries:
+        ran = subprocess.run(
+            ["journalctl", *selector, "--no-pager", f"--lines={LOG_LINES}", "--output=cat"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if ran.returncode == 0 and ran.stdout.strip():
+            return tail(ran.stdout.strip())
+    return None
+
+
 def main() -> None:
     programs = {}
     if len(sys.argv) > 1:
         with open(sys.argv[1], "rb") as file:
             settings = tomllib.load(file)
         programs = {p["identifier"]: p.get("key", []) for p in settings.get("program", [])}
-    journal = Journal(programs, failed_units())
+    journal = Journal(programs, failed_units(), read_unit_log)
     for report in journal.failed_reports():
         send(report)
     follow = subprocess.Popen(

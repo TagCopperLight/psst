@@ -175,3 +175,45 @@ async fn refuses_a_program_it_didnt_start() {
         .unwrap();
     assert!(!output.status.success());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_script_reports_under_snitch_key_and_recovers() {
+    let server = psst_e2e::start().await;
+    let marker = server.dir.path().join("failed-once");
+    let run = format!(
+        "if [ ! -f {p:?} ]; then touch {p:?}; echo 'docker socket vanished' >&2; exit 1; fi; exit 0",
+        p = marker
+    );
+    let scripts = script("broken", &run, None);
+    let _snitch = start(&server, &scripts);
+    let mut view = server.view().await;
+    let history = Request::History {
+        source: Some("laptop".into()),
+        key: Some("snitch/broken".into()),
+        level: None,
+        text: None,
+        before: None,
+        limit: 5,
+    };
+    let warning = eventually(async || {
+        messages(&mut view, history.clone())
+            .await
+            .into_iter()
+            .find(|m| m.level == psst_protocol::Level::Warn)
+    })
+    .await;
+    assert_eq!(warning.key.as_deref(), Some("snitch/broken"));
+    assert!(warning.summary.contains("\"broken\" ended with"));
+    let body = warning.body.expect("failing script has a body");
+    assert_eq!(body.media_type, "text/plain");
+    assert_eq!(body.data, b"docker socket vanished");
+
+    let recovered = eventually(async || {
+        messages(&mut view, history.clone())
+            .await
+            .into_iter()
+            .find(|m| m.level == psst_protocol::Level::Info)
+    })
+    .await;
+    assert_eq!(recovered.summary, "\"broken\" succeeded");
+}

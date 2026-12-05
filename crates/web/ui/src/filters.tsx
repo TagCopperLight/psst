@@ -3,10 +3,10 @@ import { useRef, useState } from "preact/hooks";
 import { sources } from "./state";
 import { Picker } from "./ui";
 
-export function SourcePicker({ value, onChange }: { value: string; onChange: (source: string) => unknown }) {
-  const names = new Set(sources.value);
+export function SourcePicker({ value, onChange, options }: { value: string; onChange: (source: string) => unknown; options?: string[] }) {
+  const names = new Set(options ?? sources.value);
   if (value) names.add(value);
-  return <Picker label="Source" options={[["", "Every source"], ...[...names].map((name): [string, string] => [name, name])]} value={value} onChange={onChange} />;
+  return <Picker label="Source" options={[["", "Every source"], ...[...names].sort().map((name): [string, string] => [name, name])]} value={value} onChange={onChange} />;
 }
 
 export function Search({ label, value, onSearch }: { label: string; value: string; onSearch: (text: string) => unknown }) {

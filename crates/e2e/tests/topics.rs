@@ -110,8 +110,27 @@ async fn a_forgotten_topic_dismisses_its_question_stops_waiting_and_comes_back_w
     );
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(topics(&mut view).await.is_empty());
+    let global = Request::History {
+        source: None,
+        key: None,
+        level: None,
+        text: None,
+        before: None,
+        limit: 10,
+    };
+    assert!(messages(&mut view, global.clone()).await.is_empty());
+    let specific = Request::History {
+        source: Some("laptop".into()),
+        key: Some("drift".into()),
+        level: None,
+        text: None,
+        before: None,
+        limit: 10,
+    };
+    assert_eq!(messages(&mut view, specific).await.len(), 2);
     source.send(&on_key(Level::Info, "drift")).await.unwrap();
     assert_eq!(topics(&mut view).await.len(), 1);
+    assert_eq!(messages(&mut view, global).await.len(), 3);
 }
 
 #[tokio::test]

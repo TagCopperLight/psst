@@ -35,7 +35,7 @@ A question always notifies. Any other message notifies when its level reaches th
 
 Rules for a source or a topic either set a different lowest level or mute it. A topic's rule wins over its source's, which wins over the lowest level. Muting stops notifications only, the questions' included: the topic still shows on every page.
 
-The rules are the same for every device, and each device turns its notifications on or off. A topic has one notification on a device, which a newer one replaces, and a question without a key has its own. A notification shows the message's summary, and tapping it opens its topic, or the question when it has no key. A question's notification goes away once the question ends, and a topic's once it's acknowledged or forgotten, except on an iPhone, whose Safari refuses a push that shows nothing.
+The rules are the same for every device, and each device turns its notifications on or off. A topic has one notification on a device, which a newer one replaces, and a question without a key has its own. A notification shows the message's summary, and tapping it opens its topic, or the question when it has no key. A question's notification goes away once the question ends, and a topic's once it's acknowledged, forgotten, or back below the level that notifies, except on an iPhone, whose Safari refuses a push that shows nothing.
 
 The web app remembers the last change it handled. When it starts again or gets the server back, it catches up on everything since, and notifies as if it had seen it happen.
 
@@ -43,11 +43,11 @@ The web app remembers the last change it handled. When it starts again or gets t
 
 People open the app for four reasons: a notification arrived, to check that everything is fine, to find out what happened before something broke, and to manage devices and notifications. The pages follow them:
 
-- **Home** shows only what needs someone: whether the web app reaches the server, the open questions, and the problems no one has acknowledged.
+- **Home** shows only what needs someone: whether the web app reaches the server, the open questions, the problems no one has acknowledged, and recent keyless warnings or errors from the last 24 hours.
 - **Topics**: every topic grouped by source, each with its latest message and a strip of its worst level over the last seven days, where an open question shows as a question, filtered by text, source, problems or acknowledged problems.
 - **Question**: its items and choices, answered whole or dismissed, for a question without a key. A question with a key is answered on its topic's page.
 - **Topic**: its latest message in full, with the form to answer it while it is an open question, its due time, acknowledge or unacknowledge and forget, its worst level over the last thirty days, and its history.
-- **Timeline**: every message, newest first, keyed or not, with search and a filter by source and level. Debug messages show only when asked for. Identical messages from one topic on one day share a row, with the same body and signer; questions never do. A message on a topic links to it, and opening any message shows it in full beside the list.
+- **Timeline**: every message, newest first, keyed or not, with search and a filter by source and level. Debug messages show only when asked for. Consecutive identical messages from one topic on one day share a row, with the same body and signer; questions never do. A message on a topic links to it, and opening any message shows it in full beside the list.
 - **Settings**: the devices, the lowest level that notifies, every source and topic rule, and this device's notifications. A topic's rule can also be set from its page.
 
 A device that only reads sees the same pages without the actions, and changes only its own notifications.

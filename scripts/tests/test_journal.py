@@ -9,10 +9,17 @@ def journal() -> Journal:
 
 class JournalTest(unittest.TestCase):
     def test_a_failed_unit_stays_an_error_until_it_succeeds(self):
-        reader = journal()
-        failed = {"UNIT": "backup.service", "MESSAGE_ID": UNIT_FAILED, "UNIT_RESULT": "exit-code"}
+        seen = []
+        reader = Journal({"restic": ["REPO"]}, set(), lambda unit, inv: (seen.append((unit, inv)), "boom")[1])
+        failed = {
+            "UNIT": "backup.service",
+            "MESSAGE_ID": UNIT_FAILED,
+            "UNIT_RESULT": "exit-code",
+            "INVOCATION_ID": "abc123",
+        }
         report, unit = reader.read(failed)
-        self.assertEqual((report.level, report.key, unit), ("error", "units/backup.service", "backup.service"))
+        self.assertEqual((report.level, report.key, report.body, unit), ("error", "units/backup.service", "boom", "backup.service"))
+        self.assertEqual(seen, [("backup.service", "abc123")])
         self.assertIsNone(reader.read({"UNIT": "other.service", "MESSAGE_ID": UNIT_SUCCEEDED}))
         back = {"UNIT": "backup.service", "MESSAGE_ID": UNIT_STARTED, "JOB_RESULT": "done"}
         self.assertEqual(reader.read(back)[0].level, "info")

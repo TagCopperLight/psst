@@ -21,7 +21,9 @@ impl App {
             });
         if let Err(error) = &checked {
             let summary = format!("Refused the view {:?}: {error:#}", login.signer);
-            self.record_or_log(Message::new(Level::Warn, summary));
+            let mut message = Message::new(Level::Warn, summary);
+            message.key = Some("views".into());
+            self.record_or_log(message);
         }
         checked
     }

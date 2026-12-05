@@ -71,11 +71,9 @@ impl Store {
         }))
     }
 
-    pub fn record_event(&mut self, message: &Message) -> Result<Option<Record>> {
+    pub fn record_event(&mut self, message: &Message) -> Result<Option<Added>> {
         let signed = Signed::sign(SERVER, &self.key, message)?;
-        Ok(self
-            .add(SERVER, message, &signed)?
-            .map(|added| added.record))
+        self.add(SERVER, message, &signed)
     }
 
     pub fn mark_overdue(&mut self, now: Timestamp) -> Result<Vec<(Record, Topic)>> {

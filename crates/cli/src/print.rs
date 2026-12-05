@@ -1,11 +1,11 @@
 use anyhow::Result;
 use jiff::{Timestamp, tz::TimeZone};
-use psst_protocol::{End, Message, Outcome, Record, Topic};
+use psst_protocol::{Body, End, Message, Outcome, Record, Topic};
 
-pub fn topic(topic: &Topic) -> Result<String> {
+pub fn topic(topic: &Topic, show_body: bool) -> Result<String> {
     let state = topic.state.message()?;
     let mark = if topic.acknowledged { "✓" } else { " " };
-    Ok(format!(
+    let mut line = format!(
         "{mark} {:<5}  {}/{}  {}{}  {} ago",
         state.level,
         topic.source,
@@ -13,10 +13,14 @@ pub fn topic(topic: &Topic) -> Result<String> {
         state.summary,
         signed_by(&topic.state),
         age(state.time),
-    ))
+    );
+    if show_body && let Some(body) = &state.body {
+        append_body(&mut line, body);
+    }
+    Ok(line)
 }
 
-pub fn record(record: &Record) -> Result<String> {
+pub fn record(record: &Record, show_body: bool) -> Result<String> {
     let message = record.message()?;
     let time = message
         .time
@@ -29,6 +33,9 @@ pub fn record(record: &Record) -> Result<String> {
         message.summary,
         signed_by(record),
     );
+    if show_body && let Some(body) = &message.body {
+        append_body(&mut line, body);
+    }
     if let Some(form) = &message.form {
         line += &format!("\n    question {}", message.id);
         for item in &form.items {
@@ -36,6 +43,22 @@ pub fn record(record: &Record) -> Result<String> {
         }
     }
     Ok(line)
+}
+
+fn append_body(out: &mut String, body: &Body) {
+    if body.media_type.starts_with("text/") {
+        let text = String::from_utf8_lossy(&body.data);
+        for line in text.lines() {
+            out.push_str("\n    ");
+            out.push_str(line);
+        }
+    } else {
+        out.push_str(&format!(
+            "\n    [{} ({} bytes)]",
+            body.media_type,
+            body.data.len()
+        ));
+    }
 }
 
 pub fn outcome(outcome: &Outcome) -> String {

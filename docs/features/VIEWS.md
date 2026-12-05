@@ -27,4 +27,4 @@ Each view has an Ed25519 key pair, and logs in by signing a challenge from the s
 
 ### The server's own events
 
-The server is a source too, for what happens to it: a message it refused, a view whose login it refused. Every view sees these events like any other message.
+The server is a source too, for what happens to it: a message it refused (under `sources`), a view whose login it refused (under `views`). Every view sees these events like any other topic.

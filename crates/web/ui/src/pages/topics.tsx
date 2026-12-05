@@ -2,10 +2,10 @@ import { useActivity, WEEK } from "../activity";
 import { query } from "../api";
 import { Search, SourcePicker } from "../filters";
 import { go, location, topicPath } from "../router";
-import { tone } from "../rows";
-import { loaded, topicId, topics } from "../state";
+import { KeyText, tone } from "../rows";
+import { loaded, topicId, topicSources, topics } from "../state";
 import { isProblem, type TopicView, worstFirst } from "../types";
-import { Dot, Empty, Loading, PageHead, Seg, Strip, type Tone, When } from "../ui";
+import { BodyMark, Dot, Empty, Loading, PageHead, Seg, Strip, type Tone, When } from "../ui";
 
 const SHOWN = ["all", "problems", "acknowledged"] as const;
 type Shown = (typeof SHOWN)[number];
@@ -52,7 +52,7 @@ export function Topics() {
         title="Topics"
         search={<Search label="Search topics" value={filter.text} onSearch={(text) => set({ text })} />}
         filters={[
-          { label: "Source", control: <SourcePicker value={filter.source} onChange={(source) => set({ source })} /> },
+          { label: "Source", control: <SourcePicker value={filter.source} options={topicSources.value} onChange={(source) => set({ source })} /> },
           { label: "Show", control: <Seg label="Which topics" options={SHOWN.map((one): [Shown, string] => [one, one[0].toUpperCase() + one.slice(1)])} value={filter.show} onChange={(show) => set({ show })} /> },
         ]}
         active={filter.source !== "" || filter.show !== "all"}
@@ -68,7 +68,7 @@ export function Topics() {
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([source, members], index) => (
               <section class="group" key={source}>
-                <div class="row topic-row group-head pinned">
+                <div class="group-head pinned">
                   <h2>{source}</h2>
                   {index === 0 && <span class="strip-caption">Last 7 days</span>}
                 </div>
@@ -88,11 +88,16 @@ function TopicRow({ topic, bins }: { topic: TopicView; bins?: (Tone | null)[] })
   return (
     <a class="row topic-row" href={topicPath(topic.source, topic.key)}>
       <Dot tone={tone(topic.state)} hollow={topic.acknowledged && isProblem(topic)} />
-      <span class="key">{topic.key}</span>
-      <span class="what">{message.summary}</span>
+      <span class="key">
+        <KeyText value={topic.key} />
+      </span>
       {bins ? <Strip bins={bins} /> : <span class="strip" />}
       <span class="age">
         <When time={message.time} />
+      </span>
+      <span class="what">
+        <span class="summary">{message.summary}</span>
+        <BodyMark body={message.body} />
       </span>
     </a>
   );

@@ -20,7 +20,9 @@ impl Store {
     pub fn history(&self, filter: Filter) -> Result<Vec<Record>> {
         let mut query = self.db.prepare(&format!(
             "SELECT {RECORD} FROM messages m
+             LEFT JOIN topics t ON t.source = m.source AND t.key = m.key
              WHERE (?1 IS NULL OR m.source = ?1) AND (?2 IS NULL OR m.key = ?2)
+               AND (?2 IS NOT NULL OR COALESCE(t.forgotten, 0) = 0)
                AND (?3 IS NULL OR m.level IN (SELECT value FROM json_each(?3)))
                AND (?4 IS NULL OR m.rowid IN (SELECT rowid FROM messages_text WHERE messages_text MATCH ?4))
                AND (?5 IS NULL OR m.time < ?5)

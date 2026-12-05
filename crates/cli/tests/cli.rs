@@ -1,7 +1,7 @@
 use std::process::Command;
 
 use psst_e2e::TestServer;
-use psst_protocol::{End, Form, Item, Level, Message};
+use psst_protocol::{Body, End, Form, Item, Level, Message};
 
 fn psst(server: &TestServer, args: &[&str]) -> String {
     let settings = server.dir.path().join("cli.toml");
@@ -83,4 +83,36 @@ async fn lists_and_answers_questions() {
             choices: vec!["revert".into()]
         }
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn prints_message_bodies_when_asked() {
+    let server = psst_e2e::start().await;
+    let mut text = Message::new(Level::Error, "backup failed");
+    text.key = Some("backup".into());
+    text.body = Some(Body {
+        media_type: "text/plain".into(),
+        data: b"line one\nline two".to_vec(),
+    });
+    let mut binary = Message::new(Level::Info, "snapshot");
+    binary.body = Some(Body {
+        media_type: "image/png".into(),
+        data: vec![0; 12],
+    });
+    let mut source = server.source().await;
+    source.send(&text).await.unwrap();
+    source.send(&binary).await.unwrap();
+
+    assert!(!psst(&server, &["history"]).contains("line one"));
+    let history = psst(&server, &["history", "--body"]);
+    assert!(
+        history.contains("\n    line one\n    line two"),
+        "{history}"
+    );
+    assert!(
+        history.contains("\n    [image/png (12 bytes)]"),
+        "{history}"
+    );
+    let topics = psst(&server, &["topics", "-v"]);
+    assert!(topics.contains("\n    line one\n    line two"), "{topics}");
 }

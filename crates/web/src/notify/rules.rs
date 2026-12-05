@@ -87,8 +87,13 @@ pub fn topic_change(seen: Option<Seen>, now: &TopicNow, lowest: Option<Level>) -
     }
     let loud = lowest.is_some_and(|lowest| now.level >= lowest);
     let wakes = seen.is_none_or(|seen| seen.acknowledged || now.level > seen.level);
+    let was_loud = seen.is_some_and(|seen| {
+        !seen.acknowledged && lowest.is_some_and(|lowest| seen.level >= lowest)
+    });
     if loud && wakes {
         Change::Notify
+    } else if !loud && was_loud {
+        Change::Close
     } else {
         Change::Nothing
     }
@@ -147,6 +152,26 @@ mod tests {
             Change::Close
         );
         assert_eq!(topic_change(acknowledged, &done, WARN), Change::Nothing);
+    }
+
+    #[test]
+    fn a_topic_that_recovers_closes_its_notification() {
+        assert_eq!(
+            topic_change(seen(Level::Error, false), &now(Level::Info), WARN),
+            Change::Close
+        );
+        assert_eq!(
+            topic_change(seen(Level::Error, true), &now(Level::Info), WARN),
+            Change::Nothing
+        );
+        assert_eq!(
+            topic_change(seen(Level::Info, false), &now(Level::Info), WARN),
+            Change::Nothing
+        );
+        assert_eq!(
+            topic_change(seen(Level::Error, false), &now(Level::Warn), WARN),
+            Change::Nothing
+        );
     }
 
     #[test]

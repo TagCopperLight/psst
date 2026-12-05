@@ -6,7 +6,7 @@ import { useHistory } from "../history";
 import { LEVEL_NAMES } from "../rules";
 import { MessageList } from "../rows";
 import { go, location } from "../router";
-import { arrived } from "../state";
+import { arrived, forgotten } from "../state";
 import { type Level, rank } from "../types";
 import { Empty, Loading, PageHead, Seg } from "../ui";
 
@@ -34,6 +34,11 @@ export function Timeline() {
       rank(record.message.level) >= rank(filter.level);
     if (matches) setRecords((shown) => (shown?.some((one) => one.seq === record.seq) ? shown : [record, ...(shown ?? [])]));
   }, [arrived.value]);
+
+  useEffect(() => {
+    const gone = forgotten.value;
+    if (gone) setRecords((shown) => shown?.filter((one) => one.source !== gone.source || one.message.key !== gone.key) ?? shown);
+  }, [forgotten.value]);
 
   const set = (change: Partial<Filter>) => {
     const next = { ...filter, ...change };

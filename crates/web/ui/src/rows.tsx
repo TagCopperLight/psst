@@ -5,7 +5,7 @@ import { post } from "./api";
 import { answerPath, sourcePath, topicPath } from "./router";
 import { canAct, questionId, questions } from "./state";
 import type { RecordView, TopicView } from "./types";
-import { Button, Check, clock, Dot, fullTime, MessageBody, parseTime, Sheet, type Tone, Undo } from "./ui";
+import { BodyMark, Button, Check, clock, Dot, fullTime, MessageBody, parseTime, Sheet, type Tone, Undo } from "./ui";
 
 export function Crumb({ source, topicKey }: { source: string; topicKey?: string }) {
   return (
@@ -38,12 +38,25 @@ export function AckButton({ topic }: { topic: TopicView }) {
   );
 }
 
+export function KeyText({ value }: { value: string }) {
+  const cut = value.lastIndexOf("/");
+  if (cut === -1) return <span class="key-leaf">{value}</span>;
+  return (
+    <>
+      <span class="key-prefix">{value.slice(0, cut + 1)}</span>
+      <span class="key-leaf">{value.slice(cut + 1)}</span>
+    </>
+  );
+}
+
 export function Where({ source, topicKey, link = true }: { source: string; topicKey?: string; link?: boolean }) {
   if (!topicKey) return <span class="tag">{source}</span>;
   const inside = (
     <>
       <span class="tag-source">{source}</span>
-      <span class="tag-key">{topicKey}</span>
+      <span class="tag-key">
+        <KeyText value={topicKey} />
+      </span>
     </>
   );
   return link ? (
@@ -60,6 +73,12 @@ const fromLink = (event: Event) => Boolean((event.target as Element).closest("a"
 
 function MessageRow({ records, inTopic, open }: { records: RecordView[]; inTopic: boolean; open: () => unknown }) {
   const message = records[0].message;
+  const meta = (records.length > 1 || message.body) && (
+    <span class="row-meta">
+      {records.length > 1 && <span class="times">×{records.length}</span>}
+      <BodyMark body={message.body} />
+    </span>
+  );
   return (
     <div
       class="row message-row"
@@ -72,11 +91,12 @@ function MessageRow({ records, inTopic, open }: { records: RecordView[]; inTopic
         {inTopic ? stamp(message.time) : clock(message.time)}
       </time>
       <Dot tone={tone(records[0])} />
+      {!inTopic && <Where source={records[0].source} topicKey={message.key} />}
+      {!inTopic && meta}
       <span class="what">
         <span class="summary">{message.summary}</span>
-        {records.length > 1 && <span class="times">×{records.length}</span>}
+        {inTopic && meta}
       </span>
-      {!inTopic && <Where source={records[0].source} topicKey={message.key} />}
     </div>
   );
 }
@@ -99,7 +119,7 @@ export function MessageList({ records, inTopic = false }: { records: RecordView[
   );
 }
 
-function MessagePanel({ records, inTopic, close }: { records: RecordView[]; inTopic: boolean; close: () => unknown }) {
+export function MessagePanel({ records, inTopic = false, close }: { records: RecordView[]; inTopic?: boolean; close: () => unknown }) {
   const record = records[0];
   const message = record.message;
   const keyless = !message.key && tone(record) === "ask";
@@ -142,7 +162,7 @@ function MessagePanel({ records, inTopic, close }: { records: RecordView[]; inTo
   );
 }
 
-const likeness = ({ seq, source, signer, message }: RecordView) =>
+export const likeness = ({ seq, source, signer, message }: RecordView) =>
   message.form ? `question ${seq}` : JSON.stringify([source, signer, message.key, message.level, message.summary, message.body?.type, message.body?.data]);
 
 function stamp(time: string) {
@@ -162,19 +182,19 @@ function dayName(time: string) {
 
 function days(records: RecordView[]) {
   const out: [string, RecordView[][]][] = [];
-  let alike = new Map<string, RecordView[]>();
+  let previous = "";
   for (const record of records) {
     const day = dayName(record.message.time);
     if (out.at(-1)?.[0] !== day) {
       out.push([day, []]);
-      alike = new Map();
+      previous = "";
     }
     const key = likeness(record);
-    const group = alike.get(key);
-    if (group) group.push(record);
+    const groups = out.at(-1)![1];
+    if (groups.length > 0 && key === previous) groups.at(-1)!.push(record);
     else {
-      alike.set(key, [record]);
-      out.at(-1)![1].push(alike.get(key)!);
+      previous = key;
+      groups.push([record]);
     }
   }
   return out;

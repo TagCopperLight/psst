@@ -13,7 +13,7 @@ use tokio::sync::{Notify, broadcast};
 
 use crate::{
     settings::{Settings, View},
-    store::{Ended, Store},
+    store::{Added, Ended, Store},
 };
 
 const FEED_BUFFER: usize = 1024;
@@ -70,16 +70,28 @@ impl App {
     }
 
     pub fn record_drop(&self, signer: &str, reason: &str) {
-        self.record_or_log(Message::new(
+        let mut message = Message::new(
             Level::Warn,
             format!("Dropped a message from {signer:?}: {reason}"),
-        ));
+        );
+        message.key = Some("sources".into());
+        self.record_or_log(message);
     }
 
     pub(super) fn record_or_log(&self, message: Message) {
         let recorded = self.store().record_event(&message);
         match recorded {
-            Ok(Some(record)) => self.publish(Event::Message(record)),
+            Ok(Some(Added {
+                record,
+                topic,
+                ended,
+            })) => {
+                self.publish(Event::Message(record));
+                if let Some(topic) = topic {
+                    self.publish(Event::Topic(topic));
+                }
+                self.publish_ended(ended);
+            }
             Ok(None) => {}
             Err(error) => eprintln!("could not record {:?}: {error:#}", message.summary),
         }

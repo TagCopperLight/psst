@@ -29,7 +29,7 @@ answer = "/etc/psst/scripts/drift-answer"
 - `when` takes systemd's calendar syntax, and a run missed while the machine was off happens when the snitch starts. A newly listed script waits for its first scheduled time. A script without `when` runs all the time, and the snitch starts it again when it exits.
 - `answer` handles the outcomes of questions whose run has already exited.
 - `run` and `answer` are shell command lines. A script whose `user` isn't the snitch's own runs through `setpriv`, with that user's groups.
-- A script that ends with an error is reported as a warning from the snitch.
+- A script that ends with an error is reported as a warning under `snitch/<name>`, with the tail of its stderr as the body. It recovers to info on the same topic once a run succeeds, or once a long-running script stays up cleanly. Because the snitch owns `snitch/`, no script can be named `snitch`.
 
 ### Commands
 
@@ -48,7 +48,7 @@ A run waiting with `--wait` gets its outcome. Otherwise the snitch runs `answer`
 
 Two scripts come in the repo's `scripts/` folder, in Python, for convenience: a machine copies the ones it wants next to its own, and they speak through `snitch send` like any other.
 
-- **journal.py** follows the systemd journal. It reports every system unit that fails, at error, until the unit next succeeds, so only failing units get a topic. At start it reports the units already failed; entries written while it wasn't running are missed. It also reports the entries of the programs its own settings name. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A failed unit started by a timer gets its due time from the timer's next run, plus an hour, so changing the timer moves it.
+- **journal.py** follows the systemd journal. It reports every system unit that fails, at error, with its recent journal output as the body, until the unit next succeeds, so only failing units get a topic. At start it reports the units already failed; entries written while it wasn't running are missed. It also reports the entries of the programs its own settings name. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A failed unit started by a timer gets its due time from the timer's next run, plus an hour, so changing the timer moves it.
 - **containers.py** follows Docker's events. A container that turns unhealthy, runs out of memory, or exits three times within five minutes sets its topic to error. It goes back to info once it's healthy, or once it has stayed up five minutes.
 
 ## Choices

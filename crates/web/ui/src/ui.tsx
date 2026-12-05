@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { Diff } from "./diff";
-import type { Level, Message } from "./types";
+import type { Body, Level, Message } from "./types";
 
 export const now = signal(Date.now());
 setInterval(() => (now.value = Date.now()), 30_000);
@@ -185,20 +185,42 @@ export const Undo = () => (
   </svg>
 );
 
+const LinesIcon = () => (
+  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+    <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+  </svg>
+);
+
+const bodyLabel = (type: string) =>
+  type === "text/x-diff" ? "diff" : type.startsWith("image/") ? "image" : type.startsWith("text/") ? "details" : "file";
+
+export const BodyMark = ({ body }: { body?: Body }) =>
+  body ? (
+    <span class="body-mark" title={`Has ${bodyLabel(body.type)}`}>
+      <LinesIcon />
+      {bodyLabel(body.type)}
+    </span>
+  ) : null;
+
 interface CardProps {
   tone: Tone;
   head: ComponentChildren;
   time: ComponentChildren;
   summary: string;
   href?: string;
+  onClick?: () => unknown;
   action?: ComponentChildren;
   children?: ComponentChildren;
 }
 
-export function Card({ tone, head, time, summary, href, action, children }: CardProps) {
+export function Card({ tone, head, time, summary, href, onClick, action, children }: CardProps) {
   return (
     <div class={`card tinted ${tone}`}>
-      {href && <a class="card-link" href={href} aria-label={summary} />}
+      {href ? (
+        <a class="card-link" href={href} aria-label={summary} />
+      ) : (
+        onClick && <button type="button" class="card-link" aria-label={summary} onClick={onClick} />
+      )}
       <span class="card-top">
         <span class="card-head">{head}</span>
         <span class="card-time">{time}</span>

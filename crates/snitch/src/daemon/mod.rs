@@ -33,6 +33,7 @@ struct Daemon {
     scripts: HashMap<String, Script>,
     state: Mutex<State>,
     runs: Mutex<HashMap<String, String>>,
+    failing: Mutex<HashSet<String>>,
     waiters: Mutex<HashMap<Uuid, oneshot::Sender<Outcome>>>,
     handling: Mutex<HashSet<Uuid>>,
     up: mpsc::Sender<Up>,
@@ -78,6 +79,7 @@ pub async fn serve(settings: Settings) -> Result<()> {
             .collect(),
         state: Mutex::new(state),
         runs: Mutex::default(),
+        failing: Mutex::default(),
         waiters: Mutex::default(),
         handling: Mutex::default(),
         up,
@@ -109,6 +111,10 @@ impl Daemon {
 
     fn runs(&self) -> MutexGuard<'_, HashMap<String, String>> {
         lock(&self.runs)
+    }
+
+    fn failing(&self) -> MutexGuard<'_, HashSet<String>> {
+        lock(&self.failing)
     }
 
     fn waiters(&self) -> MutexGuard<'_, HashMap<Uuid, oneshot::Sender<Outcome>>> {
