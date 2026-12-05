@@ -1,10 +1,10 @@
 import unittest
 
-from journal import UNIT_FAILED, UNIT_STARTED, UNIT_SUCCEEDED, Journal, level
+from journal import UNIT_FAILED, UNIT_STARTED, UNIT_SUCCEEDED, Journal, Program, level
 
 
 def journal() -> Journal:
-    return Journal({"restic": ["REPO"]}, set())
+    return Journal({"restic": Program(["REPO"], "restic.timer")}, set())
 
 
 class JournalTest(unittest.TestCase):
@@ -26,10 +26,10 @@ class JournalTest(unittest.TestCase):
         self.assertIsNone(reader.read(back))
 
     def test_named_programs_report_with_their_key_fields(self):
-        entry = {"SYSLOG_IDENTIFIER": "restic", "PRIORITY": "4", "REPO": "nas", "MESSAGE": "slow\nmore"}
+        entry = {"SYSLOG_IDENTIFIER": "restic", "PRIORITY": "4", "REPO": "nas", "MESSAGE": "slow\n\nmore\nlines"}
         report, unit = journal().read(entry)
         self.assertEqual((report.level, report.summary, report.key), ("warn", "slow", "restic/nas"))
-        self.assertEqual((report.body, unit), ("slow\nmore", None))
+        self.assertEqual((report.body, unit), ("more\nlines", "restic.timer"))
         self.assertIsNone(journal().read({"SYSLOG_IDENTIFIER": "sshd", "MESSAGE": "hi"}))
 
     def test_a_message_in_bytes_is_decoded(self):

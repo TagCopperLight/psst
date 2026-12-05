@@ -10,6 +10,11 @@ from snitch import Report, send
 
 LOOP_WINDOW = 300
 LOOP_DEATHS = 3
+LOG_LINES = 30
+MAX_BODY = 16384
+RECONNECT_TRIES = 3
+RECONNECT_DELAY = 5
+STABLE_AFTER = 60
 
 
 @dataclass
@@ -20,8 +25,9 @@ class Container:
 
 
 class Containers:
-    def __init__(self):
+    def __init__(self, container_log=None):
         self.containers: dict[str, Container] = {}
+        self.container_log = container_log or (lambda name: None)
 
     def read(self, event: dict, now: float) -> Report | None:
         name = event.get("Actor", {}).get("Attributes", {}).get("name")
@@ -47,7 +53,8 @@ class Containers:
             case _:
                 return None
         container.broken = level == "error"
-        return Report(level, name, summary)
+        body = self.container_log(name) if level == "error" else None
+        return Report(level, name, summary, body=body)
 
     def next_settled(self) -> float | None:
         ups = [c.up_since for c in self.containers.values() if c.broken and c.up_since is not None]
@@ -63,27 +70,58 @@ class Containers:
         return settled
 
 
-def main() -> None:
-    events = subprocess.Popen(
-        ["docker", "events", "--filter", "type=container", "--format", "{{json .}}"],
+def tail(text: str) -> str:
+    if len(text) <= MAX_BODY:
+        return text
+    trimmed = text[-MAX_BODY:]
+    newline = trimmed.find("\n")
+    return trimmed[newline + 1 :] if newline != -1 else trimmed
+
+
+def read_container_log(name: str) -> str | None:
+    ran = subprocess.run(
+        ["docker", "logs", "--tail", str(LOG_LINES), name],
         stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
+        check=False,
     )
-    containers = Containers()
+    if ran.returncode == 0 and ran.stdout.strip():
+        return tail(ran.stdout.strip())
+    return None
+
+
+def main() -> None:
+    containers = Containers(read_container_log)
+    disconnects = 0
     while True:
-        settled = containers.next_settled()
-        timeout = None if settled is None else max(0, settled - time.monotonic())
-        ready, _, _ = select.select([events.stdout], [], [], timeout)
-        if not ready:
-            for report in containers.settle(time.monotonic()):
+        started = time.monotonic()
+        events = subprocess.Popen(
+            ["docker", "events", "--filter", "type=container", "--format", "{{json .}}"],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        while True:
+            settled = containers.next_settled()
+            timeout = None if settled is None else max(0, settled - time.monotonic())
+            ready, _, _ = select.select([events.stdout], [], [], timeout)
+            if not ready:
+                for report in containers.settle(time.monotonic()):
+                    send(report)
+                continue
+            line = events.stdout.readline()
+            if not line:
+                code = events.wait()
+                if time.monotonic() - started >= STABLE_AFTER:
+                    disconnects = 0
+                disconnects += 1
+                if disconnects >= RECONNECT_TRIES:
+                    sys.exit(f"docker events stopped with {code}")
+                time.sleep(RECONNECT_DELAY)
+                break
+            report = containers.read(json.loads(line), time.monotonic())
+            if report is not None:
                 send(report)
-            continue
-        line = events.stdout.readline()
-        if not line:
-            sys.exit(f"docker events stopped with {events.wait()}")
-        report = containers.read(json.loads(line), time.monotonic())
-        if report is not None:
-            send(report)
 
 
 if __name__ == "__main__":

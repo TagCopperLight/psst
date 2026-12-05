@@ -25,7 +25,9 @@ class ContainersTest(unittest.TestCase):
             self.assertIsNone(containers.read(event("die"), minute * LOOP_WINDOW))
 
     def test_health_turns_a_container_red_and_back(self):
-        containers = Containers()
+        containers = Containers(lambda name: f"logs for {name}")
         self.assertIsNone(containers.read(event("health_status: healthy"), 0))
-        self.assertEqual(containers.read(event("health_status: unhealthy"), 0).level, "error")
-        self.assertEqual(containers.read(event("health_status: healthy"), 0).level, "info")
+        bad = containers.read(event("health_status: unhealthy"), 0)
+        self.assertEqual((bad.level, bad.body), ("error", "logs for web"))
+        ok = containers.read(event("health_status: healthy"), 0)
+        self.assertEqual((ok.level, ok.body), ("info", None))

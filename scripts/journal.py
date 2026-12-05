@@ -4,6 +4,8 @@ import subprocess
 import sys
 import tomllib
 
+from dataclasses import dataclass, field
+
 from snitch import Report, send
 
 UNIT_FAILED = "d9b373ed55a64feb8242e02dbe79a49c"
@@ -14,9 +16,18 @@ LOG_LINES = 50
 MAX_BODY = 16384
 
 
+@dataclass
+class Program:
+    keys: list[str] = field(default_factory=list)
+    timer: str | None = None
+
+
 class Journal:
-    def __init__(self, programs: dict[str, list[str]], failed: set[str], unit_log=None):
-        self.programs = programs
+    def __init__(self, programs: dict[str, list[str] | Program], failed: set[str], unit_log=None):
+        self.programs = {
+            name: spec if isinstance(spec, Program) else Program(spec)
+            for name, spec in programs.items()
+        }
         self.failed = failed
         self.unit_log = unit_log or (lambda unit, invocation: None)
 
@@ -47,16 +58,16 @@ class Journal:
         message = field("MESSAGE")
         if identifier not in self.programs or message is None:
             return None
+        program = self.programs[identifier]
         key = None
-        if self.programs[identifier]:
-            parts = [field(name) for name in self.programs[identifier]]
+        if program.keys:
+            parts = [field(name) for name in program.keys]
             if None in parts:
                 return None
             key = "/".join([identifier, *parts])
-        report = Report(level(field("PRIORITY")), key, first_line(message))
-        if "\n" in message:
-            report.body = message
-        return report, None
+        summary, body = split_message(message)
+        report = Report(level(field("PRIORITY")), key, summary, body=body)
+        return report, program.timer
 
 
 def unit_report(unit: str, level: str, summary: str, body: str | None = None) -> Report:
@@ -75,8 +86,13 @@ def level(priority: str | None) -> str:
             return "error"
 
 
-def first_line(message: str) -> str:
-    return next((line.strip() for line in message.splitlines() if line.strip()), "(empty)")
+def split_message(message: str) -> tuple[str, str | None]:
+    lines = message.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip():
+            rest = "\n".join(lines[index + 1 :]).strip()
+            return line.strip(), tail(rest) if rest else None
+    return "(empty)", None
 
 
 def text(value) -> str | None:
@@ -95,11 +111,17 @@ def failed_units() -> set[str]:
 
 
 def next_timer_run(unit: str) -> float | None:
-    timers = systemctl("show", unit, "--property=TriggeredBy", "--value").split()
-    timer = next((t for t in timers if t.endswith(".timer")), None)
-    if timer is None:
+    try:
+        if unit.endswith(".timer"):
+            timer = unit
+        else:
+            timers = systemctl("show", unit, "--property=TriggeredBy", "--value").split()
+            timer = next((t for t in timers if t.endswith(".timer")), None)
+        if timer is None:
+            return None
+        shown = systemctl("show", timer, "--property=NextElapseUSecRealtime", "--value", "--timestamp=unix")
+    except subprocess.CalledProcessError:
         return None
-    shown = systemctl("show", timer, "--property=NextElapseUSecRealtime", "--value", "--timestamp=unix")
     seconds = shown.strip().removeprefix("@")
     return float(seconds) if seconds.isdigit() else None
 
@@ -134,7 +156,10 @@ def main() -> None:
     if len(sys.argv) > 1:
         with open(sys.argv[1], "rb") as file:
             settings = tomllib.load(file)
-        programs = {p["identifier"]: p.get("key", []) for p in settings.get("program", [])}
+        programs = {
+            p["identifier"]: Program(p.get("key", []), p.get("timer"))
+            for p in settings.get("program", [])
+        }
     journal = Journal(programs, failed_units(), read_unit_log)
     for report in journal.failed_reports():
         send(report)
