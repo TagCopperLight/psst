@@ -52,7 +52,7 @@ class Journal:
             )
             if done and unit in self.failed:
                 self.failed.remove(unit)
-                return unit_report(unit, "info", f"{unit} succeeded"), unit
+                return unit_report(unit, "info", f"{unit} succeeded"), None
             return None
         identifier = field("SYSLOG_IDENTIFIER")
         message = field("MESSAGE")

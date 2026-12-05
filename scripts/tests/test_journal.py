@@ -22,7 +22,8 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(seen, [("backup.service", "abc123")])
         self.assertIsNone(reader.read({"UNIT": "other.service", "MESSAGE_ID": UNIT_SUCCEEDED}))
         back = {"UNIT": "backup.service", "MESSAGE_ID": UNIT_STARTED, "JOB_RESULT": "done"}
-        self.assertEqual(reader.read(back)[0].level, "info")
+        recovered, timer = reader.read(back)
+        self.assertEqual((recovered.level, timer), ("info", None))
         self.assertIsNone(reader.read(back))
 
     def test_named_programs_report_with_their_key_fields(self):
