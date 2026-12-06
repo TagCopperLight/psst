@@ -37,7 +37,7 @@ html {
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
 }
-body { margin: 0; padding-top: calc(var(--top) + env(safe-area-inset-top)); background: var(--bg); min-height: 100vh; }
+body { margin: 0; padding-top: calc(var(--top) + env(safe-area-inset-top)); background: var(--bg); min-height: 100vh; min-height: 100dvh; }
 body.sheet-open { overflow: hidden; }
 h1, h2, h3, p, dl, dd { margin: 0; font: inherit; }
 ::selection { background: var(--text); color: var(--bg); }
@@ -351,6 +351,7 @@ a.row:hover, .row[role="button"]:hover { background: var(--surface); cursor: poi
   animation: slide-in 180ms ease;
 }
 .sheet:focus { outline: none; }
+.sheet-handle { display: none; }
 .sheet-close { position: absolute; top: calc(var(--pad) + env(safe-area-inset-top)); right: calc(var(--pad) - 12px); width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--text-3); }
 .sheet-close:hover { background: var(--surface-2); color: var(--text); }
 .sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-height: 36px; margin-right: 44px; }
@@ -419,6 +420,7 @@ a.row:hover, .row[role="button"]:hover { background: var(--surface); cursor: poi
 
 .entry {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding: calc(32px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));
   text-align: center;
@@ -469,6 +471,7 @@ a.row:hover, .row[role="button"]:hover { background: var(--surface); cursor: poi
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
     background: var(--bg);
     border-top: 1px solid var(--line-soft);
+    touch-action: none;
   }
   nav a { flex: 1; text-align: center; padding: 10px 0; }
   :root { --page-top: 24px; }
@@ -488,9 +491,11 @@ a.row:hover, .row[role="button"]:hover { background: var(--surface); cursor: poi
   .message-row .what { grid-area: what; white-space: normal; }
   .message-row .row-meta { grid-area: meta; align-self: center; }
   .message-row:not(:has(> .row-meta)) .what { grid-column: 1 / -1; }
-  .in-topic .message-row { grid-template-areas: "time dot what"; grid-template-rows: auto; grid-template-columns: subgrid; }
-  .in-topic .message-row .dot { align-self: start; margin-top: 7px; }
-  .in-topic .message-row .what { grid-area: what; grid-column: 3; white-space: normal; align-items: first baseline; }
+  .messages.in-topic { display: block; }
+  .in-topic .message-row { grid-template: "dot time" "what what" / auto minmax(0, 1fr); column-gap: 10px; row-gap: 6px; padding-block: 11px; align-items: center; }
+  .in-topic .message-row .dot { grid-area: dot; align-self: center; margin-top: 0; }
+  .in-topic .message-row .clock { grid-area: time; justify-self: start; }
+  .in-topic .message-row .what { grid-area: what; grid-column: 1 / -1; white-space: normal; align-items: baseline; justify-content: space-between; }
   .in-topic .message-row .summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
   .strip-caption { display: none; }
   .group { margin-top: 8px; }
@@ -501,12 +506,15 @@ a.row:hover, .row[role="button"]:hover { background: var(--surface); cursor: poi
   .topic-row .strip i { flex: 1; width: auto; }
   .topic-row .age { grid-column: 3; grid-row: 1; margin-right: -1px; align-self: start; }
   .sheet {
-    top: auto; left: 0; width: 100%; max-height: 88vh;
+    top: auto; left: 0; width: 100%; max-height: 88vh; max-height: 88dvh;
+    overscroll-behavior: contain;
     border-left: 0; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0;
-    --pad: 20px; padding-top: var(--pad); padding-bottom: calc(var(--pad) + 20px + env(safe-area-inset-bottom));
+    --pad: 20px; padding-top: 10px; padding-bottom: calc(var(--pad) + 20px + env(safe-area-inset-bottom));
     animation-name: rise;
   }
-  .sheet-close { top: var(--pad); }
+  .sheet.bare { padding-top: 10px; }
+  .sheet-handle { display: block; width: 36px; height: 4px; margin: 0 auto 14px; border-radius: 2px; background: var(--line); }
+  .sheet-close { top: 24px; }
   .facts { grid-template-columns: 1fr; gap: 2px; }
   .facts dd { margin-bottom: 10px; }
   .code { font-size: 32px; }

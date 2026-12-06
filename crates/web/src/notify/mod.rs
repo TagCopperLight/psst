@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::Result;
-use psst_protocol::{Event, Message, Outcome, Record, Topic};
+use psst_protocol::{Event, Level, Message, Outcome, Record, Topic};
 use uuid::Uuid;
 
 use rules::{Change, TopicNow, topic_change};
@@ -204,16 +204,21 @@ fn ended(store: &Store, out: &mut Vec<Payload>, outcome: &Outcome) -> Result<()>
 }
 
 fn show(tag: String, message: &Message, source: &str, url: String) -> Payload {
-    let about = match (&message.form, &message.key) {
-        (Some(_), Some(key)) => format!("question · {source} · {key}"),
-        (Some(_), None) => format!("question · {source}"),
-        (None, Some(key)) => format!("{} · {source} · {key}", message.level),
-        (None, None) => format!("{} · {source}", message.level),
+    let place = match &message.key {
+        Some(key) => format!("{source} · {key}"),
+        None => source.to_string(),
+    };
+    let kind = match (&message.form, message.level) {
+        (Some(_), _) => "Question",
+        (None, Level::Error) => "Error",
+        (None, Level::Warn) => "Warn",
+        (None, Level::Info) => "Info",
+        (None, Level::Debug) => "Debug",
     };
     Payload::Show {
         tag,
-        title: message.summary.clone(),
-        body: about,
+        title: format!("{kind} · {place}"),
+        body: message.summary.clone(),
         url,
     }
 }
@@ -346,6 +351,28 @@ mod tests {
                 format!("show question:laptop/{}", open.id),
             ]
         );
+    }
+
+    #[test]
+    fn notification_puts_kind_and_place_in_title_and_summary_in_body() {
+        let Payload::Show { title, body, .. } = show(
+            "t".into(),
+            &on(Level::Error, Some("disk")),
+            "server",
+            "/".into(),
+        ) else {
+            panic!("expected show");
+        };
+        assert_eq!(title, "Error · server · disk");
+        assert_eq!(body, "disk full");
+
+        let Payload::Show { title, body, .. } =
+            show("t".into(), &asking(None), "laptop", "/".into())
+        else {
+            panic!("expected show");
+        };
+        assert_eq!(title, "Question · laptop");
+        assert_eq!(body, "disk full");
     }
 
     #[test]

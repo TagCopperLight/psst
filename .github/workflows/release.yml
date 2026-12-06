@@ -29,9 +29,9 @@ jobs:
           gh run watch "$run" --exit-status
           gh run download "$run" --name psst-x86_64
       - run: |
-          for binary in psst-relay snitch psst; do mv "$binary" "$binary-x86_64"; done
-          sha256sum psst-relay-x86_64 snitch-x86_64 psst-x86_64 > SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" psst-relay-x86_64 snitch-x86_64 psst-x86_64 SHA256SUMS --generate-notes
+          for binary in psst-relay snitch psst psst-desktop; do mv "$binary" "$binary-x86_64"; done
+          sha256sum psst-relay-x86_64 snitch-x86_64 psst-x86_64 psst-desktop-x86_64 > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" psst-relay-x86_64 snitch-x86_64 psst-x86_64 psst-desktop-x86_64 SHA256SUMS --generate-notes
 
   image:
     runs-on: ubuntu-24.04

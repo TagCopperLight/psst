@@ -500,8 +500,19 @@ function hint(list: HTMLElement | null) {
 
 const FOCUSABLE = "a[href], button:not(:disabled), input, [tabindex='0']";
 
+function scrolled(target: EventTarget | null, root: HTMLElement) {
+  let node = target instanceof HTMLElement ? target : null;
+  while (node) {
+    if (node.scrollTop > 0) return true;
+    if (node === root) break;
+    node = node.parentElement;
+  }
+  return root.scrollTop > 0;
+}
+
 export function Sheet({ label, close, bare = false, children }: { label: string; close: () => unknown; bare?: boolean; children: ComponentChildren }) {
   const sheet = useRef<HTMLDivElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     if (!sheet.current?.contains(document.activeElement)) sheet.current?.focus();
@@ -523,10 +534,77 @@ export function Sheet({ label, close, bare = false, children }: { label: string;
       opener?.focus();
     };
   }, [close]);
+  useEffect(() => {
+    const el = sheet.current;
+    const bg = backdrop.current;
+    if (!el || !bg) return;
+    let startY = 0;
+    let startTime = 0;
+    let canDrag = false;
+    let dragging = false;
+    let dy = 0;
+    let timer = 0;
+    const onStart = (event: TouchEvent) => {
+      if (!phone.value || event.touches.length !== 1) return;
+      startY = event.touches[0].clientY;
+      startTime = Date.now();
+      canDrag = !scrolled(event.target, el);
+      dragging = false;
+      dy = 0;
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!canDrag || event.touches.length !== 1) return;
+      const delta = event.touches[0].clientY - startY;
+      if (!dragging) {
+        if (delta < -6) {
+          canDrag = false;
+          return;
+        }
+        if (delta <= 6) return;
+        dragging = true;
+        el.style.transition = "none";
+        bg.style.transition = "none";
+      }
+      dy = Math.max(0, delta);
+      event.preventDefault();
+      el.style.transform = `translateY(${dy}px)`;
+      bg.style.opacity = String(Math.max(0, 1 - dy / Math.max(el.offsetHeight, 1)));
+    };
+    const onEnd = (event: TouchEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      canDrag = false;
+      const velocity = dy / Math.max(1, Date.now() - startTime);
+      if (event.type === "touchend" && (dy > 80 || (velocity > 0.45 && dy > 24))) {
+        el.style.transition = "transform 160ms ease";
+        el.style.transform = "translateY(100%)";
+        bg.style.transition = "opacity 160ms ease";
+        bg.style.opacity = "0";
+        timer = window.setTimeout(close, 160);
+      } else {
+        el.style.transition = "transform 180ms ease";
+        el.style.transform = "";
+        bg.style.transition = "opacity 180ms ease";
+        bg.style.opacity = "";
+      }
+    };
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd);
+    el.addEventListener("touchcancel", onEnd);
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
+  }, [close]);
   return (
     <div class="sheet-layer">
-      <div class="sheet-backdrop" onClick={close} />
+      <div class="sheet-backdrop" ref={backdrop} onClick={close} />
       <div class={`sheet ${bare ? "bare" : ""}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={sheet}>
+        <div class="sheet-handle" aria-hidden="true" />
         {!bare && (
           <button type="button" class="sheet-close" aria-label="Close" onClick={close}>
             <Close />

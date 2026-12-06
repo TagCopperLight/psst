@@ -1,0 +1,23 @@
+[package]
+name = "psst-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "psst-desktop"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+ksni = "0.3.8"
+png = "0.18.1"
+psst-client.workspace = true
+psst-protocol.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "process", "signal"] }
+toml.workspace = true
+uuid.workspace = true
+zbus = { version = "5", default-features = false, features = ["tokio"] }

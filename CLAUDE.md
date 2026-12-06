@@ -17,6 +17,7 @@ Read the doc for the part you touch before changing it, and update it in the sam
 | `snitch` | `snitch`, which runs scripts and speaks for them |
 | `cli` | `psst`, the CLI view |
 | `web` | `psst-web`, the web app's Rust backend (view and source) |
+| `desktop` | `psst-desktop`, the Linux tray and D-Bus notification view |
 | `e2e` | Starts a real server and relay in-process, for the tests in `crates/e2e/tests/` and the web crate's |
 
 The web app's front end is Preact and TypeScript in `crates/web/ui/`, built with bun. `rust-embed` compiles `ui/dist/` into the binary, so build the UI (`bun run build` there) before building or testing the `web` crate.

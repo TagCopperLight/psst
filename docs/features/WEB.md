@@ -35,7 +35,7 @@ A question always notifies. Any other message notifies when its level reaches th
 
 Rules for a source or a topic either set a different lowest level or mute it. A topic's rule wins over its source's, which wins over the lowest level. Muting stops notifications only, the questions' included: the topic still shows on every page.
 
-The rules are the same for every device, and each device turns its notifications on or off. A topic has one notification on a device, which a newer one replaces, and a question without a key has its own. A notification shows the message's summary, and tapping it opens its topic, or the question when it has no key. A question's notification goes away once the question ends, and a topic's once it's acknowledged, forgotten, or back below the level that notifies, except on an iPhone, whose Safari refuses a push that shows nothing.
+The rules are the same for every device, and each device turns its notifications on or off. A topic has one notification on a device, which a newer one replaces, and a question without a key has its own. A notification puts the kind (level or question), source, and topic key in its title and the message's summary in its body, and tapping it opens its topic, or the question when it has no key. A question's notification goes away once the question ends, and a topic's once it's acknowledged, forgotten, or back below the level that notifies, except on an iPhone, whose Safari refuses a push that shows nothing.
 
 The web app remembers the last change it handled. When it starts again or gets the server back, it catches up on everything since, and notifies as if it had seen it happen.
 

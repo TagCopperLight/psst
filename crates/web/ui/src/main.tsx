@@ -12,7 +12,7 @@ import { Topics } from "./pages/topics";
 import { location } from "./router";
 import { connected, cut, events, load, loaded, me } from "./state";
 import type { Me } from "./types";
-import { Button, fail, Toasts } from "./ui";
+import { Button, fail, phone, Toasts } from "./ui";
 import "@fontsource/instrument-serif/400.css";
 import "@fontsource/instrument-serif/400-italic.css";
 import "@fontsource-variable/geist";
@@ -91,19 +91,22 @@ const section = (path: string) => (path.startsWith("/topic/") ? "/topics" : path
 
 function Shell() {
   const path = location.value.path;
+  const nav = (
+    <nav>
+      {NAV.map(([href, label]) => (
+        <a href={href} class={section(path) === href ? "active" : ""}>
+          {label}
+        </a>
+      ))}
+    </nav>
+  );
   return (
     <>
       <header class="top">
         <a class="brand" href="/" aria-label="psst home">
           <img src="/wordmark.svg" alt="" />
         </a>
-        <nav>
-          {NAV.map(([href, label]) => (
-            <a href={href} class={section(path) === href ? "active" : ""}>
-              {label}
-            </a>
-          ))}
-        </nav>
+        {!phone.value && nav}
       </header>
       {cut.value && (
         <p class="cut" role="status">
@@ -113,6 +116,7 @@ function Shell() {
       <main class={cut.value && loaded.value ? "dimmed" : undefined}>
         <Page path={path} />
       </main>
+      {phone.value && nav}
     </>
   );
 }

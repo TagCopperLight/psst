@@ -109,12 +109,12 @@ async fn notifies_what_arrived_after_the_last_handled_message() {
     });
     let _upstream = Upstream::start(link, Notifier::new(store, pusher));
 
-    let mut titles = vec![
-        phone.next().await["title"].clone(),
-        phone.next().await["title"].clone(),
-    ];
-    titles.sort_by_key(|title| title.to_string());
-    assert_eq!(titles, ["missed while away", "news on backup"]);
+    let mut got = [phone.next().await, phone.next().await];
+    got.sort_by_key(|item| item["body"].to_string());
+    assert_eq!(got[0]["title"], "Warn · laptop");
+    assert_eq!(got[0]["body"], "missed while away");
+    assert_eq!(got[1]["title"], "Error · laptop · backup");
+    assert_eq!(got[1]["body"], "news on backup");
 
     source.send(&question_on("drift")).await.unwrap();
     let asked = phone.next().await;
