@@ -25,31 +25,23 @@ run = "/etc/psst/scripts/drift"
 answer = "/etc/psst/scripts/drift-answer"
 ```
 
-- `user` is required, so a script that runs as root always says so.
+- `user` is required, so a script that runs as root always says so. A script whose `user` isn't the snitch's own runs through `setpriv`, with that user's groups.
 - `when` takes systemd's calendar syntax, and a run missed while the machine was off happens when the snitch starts. A newly listed script waits for its first scheduled time. A script without `when` runs all the time, and the snitch starts it again when it exits.
-- `answer` handles the outcomes of questions whose run has already exited.
-- `run` and `answer` are shell command lines. A script whose `user` isn't the snitch's own runs through `setpriv`, with that user's groups.
+- `run` and `answer` are shell command lines. `answer` handles the outcomes of questions whose run has already exited.
 - A script that ends with an error is reported as a warning under `snitch/<name>`, with the tail of its stderr as the body. It recovers to info on the same topic once a run succeeds, or once a long-running script stays up cleanly. Because the snitch owns `snitch/`, no script can be named `snitch`.
 
 ### Commands
 
-The snitch gives each run a secret, in an environment variable, that lives as long as the run. Scripts talk to the snitch with two commands, which pass the secret back:
-
-- `snitch send` sends a message;
-- `snitch ask` asks a question under a key it must give, and with `--wait`, waits for the outcome and prints it.
-
-The snitch refuses a command without a live secret, so a program it didn't start can't speak with its key. It puts the script's name in front of every key, so `drift` writes only under `drift/`. A question replaces the open one on its key, so a script that asks the same question at each run reuses its key, and gives different questions different keys.
-
-### Answers
+The snitch gives each run a secret, in an environment variable, that lives as long as the run. Scripts talk to the snitch with two commands, which pass the secret back: `snitch send` sends a message, and `snitch ask` asks a question under a key it must give and, with `--wait`, waits for the outcome and prints it. The snitch refuses a command without a live secret, so a program it didn't start can't speak with its key. It puts the script's name in front of every key, so `drift` writes only under `drift/`. A question replaces the open one on its key, so a script that asks the same question at each run reuses its key, and gives different questions different keys.
 
 A run waiting with `--wait` gets its outcome. Otherwise the snitch runs `answer` with the outcome on stdin, as a run of its own, so the handler can `snitch send` what it did. The snitch confirms the outcome once the run has it or the handler has exited.
 
 ### Scripts it ships
 
-Two scripts come in the repo's `scripts/` folder, in Python, for convenience: a machine copies the ones it wants next to its own, and they speak through `snitch send` like any other.
+Two scripts come with psst, for convenience: a machine copies the ones it wants next to its own, and they speak through `snitch send` like any other.
 
-- **journal.py** follows the systemd journal. It reports every system unit that fails, at error, with its recent journal output as the body, until the unit next succeeds, so only failing units get a topic. At start it reports the units already failed; entries written while it wasn't running are missed. It also reports the entries of the programs its own settings name, turning lines after the first into the body. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A failed unit started by a timer, or a program whose entry names a `timer`, gets its due time from the timer's next run, plus an hour, so changing the timer moves it.
-- **containers.py** follows Docker's events, retrying briefly if Docker restarts. A container that turns unhealthy, runs out of memory, or exits three times within five minutes sets its topic to error, with its recent container logs as the body. It goes back to info once it's healthy, or once it has stayed up five minutes.
+- **The journal script** follows the systemd journal. It reports every system unit that fails, at error, with its recent journal output as the body, until the unit next succeeds, so only failing units get a topic. At start it reports the units already failed; entries written while it wasn't running are missed. It also reports the entries of the programs its own settings name, turning lines after the first into the body. The journal priority gives the level: debug as debug, info and notice as info, warning as warn, error and worse as error. A failed unit started by a timer, or a program whose entry names a `timer`, gets its due time from the timer's next run, plus an hour, so changing the timer moves it.
+- **The containers script** follows Docker's events, retrying briefly if Docker restarts. A container that turns unhealthy, runs out of memory, or exits three times within five minutes sets its topic to error, with its recent container logs as the body. It goes back to info once it's healthy, or once it has stayed up five minutes.
 
 ## Choices
 

@@ -15,20 +15,9 @@ What sources, the server and views say to each other. Part of [PSST](../PSST.md)
 
 ### Messages
 
-A message has two parts. The server reads the first:
+A message has two parts. The server reads the first: an **id** and a **time**, both set by the source; a **level** (debug, info, warn or error); and optionally a **key**, which makes the message part of a topic, a **due** time by which the next message on its key should come, and a **form**, which makes the message a question.
 
-- an **id** and a **time**, both set by the source;
-- a **level**: debug, info, warn or error;
-- a **key**, optional, which makes the message part of a topic;
-- a **due** time, optional, by which the next message on its key should come;
-- a **form**, optional, which makes the message a question.
-
-The second part is for views only:
-
-- a **summary**: one line of plain text, so every view can list the message;
-- a **body**, optional: any content, tagged with its media type, such as `text/markdown`, `text/x-diff` or `image/png`.
-
-A view renders the types it knows, and shows other text as is and anything else as a file. The server searches bodies whose type starts with `text/`.
+The second part is for views only: a **summary**, one line of plain text so every view can list the message, and an optional **body**, any content tagged with its media type, such as `text/markdown`, `text/x-diff` or `image/png`. A view renders the types it knows, and shows other text as is and anything else as a file. The server searches bodies whose type starts with `text/`.
 
 ### Topics
 
@@ -42,14 +31,7 @@ Views can **acknowledge** a topic, to say it's been seen, take that back with **
 
 A form holds items, each with a label and a fixed list of choices, and optionally an **expires** time, after which the question no longer counts. A question is answered whole: one choice per item, sent at once.
 
-A question ends once, in one of four ways, and the server tells its source which:
-
-- **answered**, with the choices;
-- **replaced** by a newer question on the same key;
-- **expired**, when its expires time passed;
-- **dismissed** by a view, or because its topic was forgotten.
-
-A source that doesn't wait for the answer ignores the outcomes it doesn't need. Acting on an answer doesn't change the topic: the source sends a new message once it has acted.
+A question ends once, and the server tells its source how: **answered** with the choices, **replaced** by a newer question on the same key, **expired** when its expires time passed, or **dismissed** by a view or because its topic was forgotten. A source that doesn't wait for the answer ignores the outcomes it doesn't need. Acting on an answer doesn't change the topic: the source sends a new message once it has acted.
 
 ### Delivery
 
@@ -59,7 +41,4 @@ A source, or the relay on its machine, opens a connection to the server and keep
 
 Each source has an Ed25519 key pair, in OpenSSH's format, so `ssh-keygen` makes one. It keeps the private half, and the server's settings list the public half under the source's name. Every signature names what it's for, a message, an outcome, a confirmation or a view's login, so one can't pass for another.
 
-- **Messages** are signed by their source. The server drops a message whose signature doesn't match, and one whose id it already has, so a copied message sent again changes nothing.
-- **Outcomes** are signed by the server, and each source knows the server's public key. Anyone who gets an outcome can read it, but can't change it, and only its source's signed confirmation removes it.
-
-A relay therefore holds no secret and can't forge anything. Its queue still shows the content of the messages waiting in it, so only the relay's own user reads it.
+Sources sign their **messages**. The server drops a message whose signature doesn't match, and one whose id it already has, so a copied message sent again changes nothing. The server signs **outcomes**, and each source knows the server's public key: anyone who gets an outcome can read it but can't change it, and only its source's signed confirmation removes it. A relay therefore holds no secret and can't forge anything. Its queue still shows the content of the messages waiting in it, so only the relay's own user reads it.

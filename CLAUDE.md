@@ -4,7 +4,7 @@ psst gathers messages from apps, scripts and machines in one server, and lets vi
 
 ## Docs
 
-Read the doc for the part you touch before changing it, and update it in the same change. [docs/PSST.md](docs/PSST.md) has the requirements, the concepts and the map. Each file in [docs/features/](docs/features/) holds the requirements and design of one part: [PROTOCOL](docs/features/PROTOCOL.md), [VIEWS](docs/features/VIEWS.md), [WEB](docs/features/WEB.md), [RELAY](docs/features/RELAY.md), [SNITCH](docs/features/SNITCH.md), [SERVER](docs/features/SERVER.md). Their numbered requirements are the contract; a change that breaks one needs the user's agreement first.
+Read the doc for the part you touch before changing it. [docs/PSST.md](docs/PSST.md) has the requirements, the concepts and the map. Each file in [docs/features/](docs/features/) holds the requirements and design of one part: [PROTOCOL](docs/features/PROTOCOL.md), [VIEWS](docs/features/VIEWS.md), [WEB](docs/features/WEB.md), [RELAY](docs/features/RELAY.md), [SNITCH](docs/features/SNITCH.md), [SERVER](docs/features/SERVER.md). Their numbered requirements are the contract; a change that breaks one needs the user's agreement first. The docs hold only the contract: requirements, concepts and user-visible behaviour, with no source paths or file names. Update them only when one of those changes, never for a bug fix, a refactor or an internal mechanism.
 
 ## Crates
 
