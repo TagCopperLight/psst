@@ -26,6 +26,26 @@ class JournalTest(unittest.TestCase):
         self.assertEqual((recovered.level, timer), ("info", None))
         self.assertIsNone(reader.read(back))
 
+    def test_it_remembers_the_units_it_reported_failed(self):
+        saved = []
+        reader = Journal({}, set(), save=lambda failed: saved.append(set(failed)))
+        reader.read({"UNIT": "backup.service", "MESSAGE_ID": UNIT_FAILED})
+        reader.read({"UNIT": "backup.service", "MESSAGE_ID": UNIT_SUCCEEDED})
+        self.assertEqual(saved, [{"backup.service"}, set()])
+
+    def test_at_start_it_reports_failed_units_and_recoveries_it_missed(self):
+        saved = []
+        reader = Journal({}, {"gone.service", "busy.service", "still.service"}, save=saved.append)
+        states = {"gone.service": "inactive", "busy.service": "activating"}
+        reports = reader.start({"still.service", "new.service"}, states.get)
+        self.assertEqual(
+            [(r.level, r.key) for r in reports],
+            [("error", "units/new.service"), ("error", "units/still.service"), ("info", "units/gone.service")],
+        )
+        self.assertEqual(saved, [{"busy.service", "still.service", "new.service"}])
+        recovered, _ = reader.read({"UNIT": "busy.service", "MESSAGE_ID": UNIT_SUCCEEDED})
+        self.assertEqual((recovered.level, recovered.key), ("info", "units/busy.service"))
+
     def test_named_programs_report_with_their_key_fields(self):
         entry = {"SYSLOG_IDENTIFIER": "restic", "PRIORITY": "4", "REPO": "nas", "MESSAGE": "slow\n\nmore\nlines"}
         report, unit = journal().read(entry)

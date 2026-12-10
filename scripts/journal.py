@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import subprocess
 import sys
 import tomllib
@@ -23,19 +24,33 @@ class Program:
 
 
 class Journal:
-    def __init__(self, programs: dict[str, list[str] | Program], failed: set[str], unit_log=None):
+    def __init__(
+        self,
+        programs: dict[str, list[str] | Program],
+        failed: set[str],
+        unit_log=None,
+        save=None,
+    ):
         self.programs = {
             name: spec if isinstance(spec, Program) else Program(spec)
             for name, spec in programs.items()
         }
         self.failed = failed
         self.unit_log = unit_log or (lambda unit, invocation: None)
+        self.save = save or (lambda failed: None)
 
-    def failed_reports(self) -> list[Report]:
-        return [
+    def start(self, failed_now: set[str], active_state) -> list[Report]:
+        reports = [
             unit_report(unit, "error", f"{unit} is failed", self.unit_log(unit, None))
-            for unit in sorted(self.failed)
+            for unit in sorted(failed_now)
         ]
+        for unit in sorted(self.failed - failed_now):
+            if active_state(unit) != "activating":
+                self.failed.remove(unit)
+                reports.append(unit_report(unit, "info", f"{unit} succeeded"))
+        self.failed |= failed_now
+        self.save(self.failed)
+        return reports
 
     def read(self, entry: dict) -> tuple[Report, str | None] | None:
         field = lambda name: text(entry.get(name))
@@ -44,6 +59,7 @@ class Journal:
             message_id = field("MESSAGE_ID")
             if message_id == UNIT_FAILED:
                 self.failed.add(unit)
+                self.save(self.failed)
                 result = field("UNIT_RESULT") or "failed"
                 body = self.unit_log(unit, field("INVOCATION_ID"))
                 return unit_report(unit, "error", f"{unit} failed: {result}", body), unit
@@ -52,6 +68,7 @@ class Journal:
             )
             if done and unit in self.failed:
                 self.failed.remove(unit)
+                self.save(self.failed)
                 return unit_report(unit, "info", f"{unit} succeeded"), None
             return None
         identifier = field("SYSLOG_IDENTIFIER")
@@ -110,6 +127,25 @@ def failed_units() -> set[str]:
     return {line.split()[0] for line in listed.splitlines() if line.strip()}
 
 
+def active_state(unit: str) -> str:
+    return systemctl("show", unit, "--property=ActiveState", "--value").strip()
+
+
+def load_failed(path: str) -> set[str]:
+    try:
+        with open(path) as file:
+            return set(json.load(file))
+    except FileNotFoundError:
+        return set()
+
+
+def save_failed(path: str, failed: set[str]) -> None:
+    written = f"{path}.new"
+    with open(written, "w") as file:
+        json.dump(sorted(failed), file)
+    os.replace(written, path)
+
+
 def next_timer_run(unit: str) -> float | None:
     try:
         if unit.endswith(".timer"):
@@ -160,8 +196,9 @@ def main() -> None:
             p["identifier"]: Program(p.get("key", []), p.get("timer"))
             for p in settings.get("program", [])
         }
-    journal = Journal(programs, failed_units(), read_unit_log)
-    for report in journal.failed_reports():
+    state = os.path.join(os.environ["STATE_DIRECTORY"], "journal.json")
+    journal = Journal(programs, load_failed(state), read_unit_log, lambda failed: save_failed(state, failed))
+    for report in journal.start(failed_units(), active_state):
         send(report)
     follow = subprocess.Popen(
         ["journalctl", "--follow", "--output=json", "--lines=0"], stdout=subprocess.PIPE, text=True
