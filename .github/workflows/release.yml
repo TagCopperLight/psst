@@ -32,6 +32,7 @@ jobs:
           gh run watch "$run" --exit-status
           gh run download "$run" --name psst-x86_64 --dir x86_64
           gh run download "$run" --name psst-aarch64 --dir aarch64
+          gh run download "$run" --name psst-android
       - run: |
           assets=()
           for arch in x86_64 aarch64; do
@@ -40,8 +41,9 @@ jobs:
               assets+=("$binary-$arch")
             done
           done
+          assets+=(psst-android.apk)
           sha256sum "${assets[@]}" > SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" *-x86_64 *-aarch64 SHA256SUMS --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" *-x86_64 *-aarch64 psst-android.apk SHA256SUMS --generate-notes
 
   image:
     runs-on: ubuntu-24.04

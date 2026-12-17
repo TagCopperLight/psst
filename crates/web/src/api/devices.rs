@@ -3,7 +3,6 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, State},
-    http::HeaderMap,
     response::{AppendHeaders, IntoResponse},
 };
 use psst_protocol::Level;
@@ -15,7 +14,7 @@ use webauthn_rs::prelude::PublicKeyCredential;
 use super::{
     ApiError, ApiResult, Credential, DEVICE, SESSION, Session,
     auth::{confirm, device_key},
-    cookie, set_cookie,
+    set_cookie,
 };
 use crate::{
     app::App,
@@ -76,7 +75,6 @@ pub async fn approve(
 pub async fn remove(
     State(app): State<Arc<App>>,
     session: Session,
-    headers: HeaderMap,
     Path(id): Path<Uuid>,
     Json(Credential { credential }): Json<Credential>,
 ) -> ApiResult<impl IntoResponse> {
@@ -89,7 +87,7 @@ pub async fn remove(
     drop(app.removed.send(id));
     let summary = format!("{} removed the device {name}", device.name);
     app.report(Level::Info, Some(device_key(&name)), summary)?;
-    let itself = cookie(&headers, DEVICE) == Some(id.to_string().as_str());
+    let itself = session.0.id == id;
     let cookies = match itself {
         true => vec![set_cookie(SESSION, "", 0), set_cookie(DEVICE, "", 0)],
         false => Vec::new(),

@@ -5,16 +5,22 @@ use std::{
 
 use axum::{Router, body::Bytes, extract::State, routing::post};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use jiff::SignedDuration;
 use psst_e2e::{on_key, question_on};
 use psst_protocol::{Level, Message, Reply, Request};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use uuid::Uuid;
 use web_push_native::{Auth, decrypt, p256::SecretKey};
+use webauthn_rs::prelude::Url;
 
 use crate::{
+    api,
+    app::App,
     notify::Notifier,
     push::Pusher,
-    store::Store,
+    settings::Settings,
+    store::{Approval, Store},
     upstream::{Server, Upstream},
 };
 
@@ -120,4 +126,153 @@ async fn notifies_what_arrived_after_the_last_handled_message() {
     let asked = phone.next().await;
     assert_eq!(asked["tag"], "topic:laptop/drift");
     assert_eq!(asked["url"], "/topic/laptop/drift");
+    assert_eq!(asked["category"], "question");
+    assert_eq!(asked["source"], "laptop");
+    assert_eq!(asked["key"], "drift");
+}
+
+#[tokio::test]
+async fn native_pairing_bearer_auth_and_sliding_cookie() {
+    drop(rustls::crypto::ring::default_provider().install_default());
+    let server = psst_e2e::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings {
+        name: "web".into(),
+        server: server.url.clone(),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        origin: Url::parse("https://psst.test/").unwrap(),
+        data: dir.path().to_path_buf(),
+        session: SignedDuration::from_hours(24 * 30),
+    };
+    let app = App::start(settings).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = api::router(app.clone());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let base = format!("http://{addr}");
+    let http = reqwest::Client::new();
+
+    let started = http
+        .post(format!("{base}/api/pair"))
+        .header("content-type", "application/json")
+        .body(json!({ "hint": "Android (Pixel)" }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(started.status(), 200);
+    let pairing_cookie = started
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap().to_string())
+        .find(|s| s.starts_with("psst_pairing="))
+        .unwrap();
+    let start_body: Value = serde_json::from_str(&started.text().await.unwrap()).unwrap();
+    let code = start_body["code"].as_str().unwrap().to_string();
+
+    let unapproved = http
+        .post(format!("{base}/api/pair/complete"))
+        .header("cookie", &pairing_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unapproved.status(), 403);
+
+    app.store()
+        .approve(
+            &code,
+            &Approval {
+                name: "Phone".into(),
+                acts: false,
+                approver: "cli".into(),
+            },
+        )
+        .unwrap();
+
+    let completed = http
+        .post(format!("{base}/api/pair/complete"))
+        .header("cookie", &pairing_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(completed.status(), 200);
+    let body: Value = serde_json::from_str(&completed.text().await.unwrap()).unwrap();
+    assert_eq!(body["device"]["name"], "Phone");
+    assert_eq!(body["device"]["acts"], false);
+    assert!(!body["vapid"].as_str().unwrap().is_empty());
+    let device_id: Uuid = body["device_id"].as_str().unwrap().parse().unwrap();
+    let token = body["session_token"].as_str().unwrap().to_string();
+
+    let replay = http
+        .post(format!("{base}/api/pair/complete"))
+        .header("cookie", &pairing_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), 404);
+
+    let me_bearer = http
+        .get(format!("{base}/api/me"))
+        .header("authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(me_bearer.status(), 200);
+    let me_json: Value = serde_json::from_str(&me_bearer.text().await.unwrap()).unwrap();
+    assert_eq!(me_json["device"]["name"], "Phone");
+    assert_eq!(me_json["device"]["acts"], false);
+
+    let me_cookie = http
+        .get(format!("{base}/api/me"))
+        .header("cookie", format!("psst_session={token}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(me_cookie.status(), 200);
+    let refreshed = me_cookie
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|s| s.starts_with(&format!("psst_session={token};")));
+    assert!(refreshed);
+
+    let sub = http
+        .put(format!("{base}/api/push"))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            json!({
+                "subscription": {
+                    "endpoint": "https://push.example/up/abc",
+                    "keys": { "p256dh": "k", "auth": "a" }
+                }
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sub.status(), 200);
+    assert_eq!(app.store().subscriptions().unwrap().len(), 1);
+
+    let ack_readonly = http
+        .post(format!("{base}/api/acknowledge"))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(json!({ "source": "laptop", "key": "disk" }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ack_readonly.status(), 403);
+
+    app.store().remove_device(device_id).unwrap();
+    let revoked = http
+        .get(format!("{base}/api/me"))
+        .header("authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revoked.status(), 401);
 }

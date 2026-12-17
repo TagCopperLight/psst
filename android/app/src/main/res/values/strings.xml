@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">psst</string>
+    <string name="setup_subtitle">Connect to your psst web server</string>
+    <string name="server_url_hint">https://psst.example.com</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="approval_hint">Approve this code in Settings on another device, or from the psst-web container.</string>
+    <string name="waiting_approval">Waiting for approval…</string>
+    <string name="cancel">Cancel</string>
+    <string name="retry">Retry</string>
+    <string name="change_server">Change server</string>
+    <string name="error_invalid_url">Enter a valid http:// or https:// address.</string>
+    <string name="error_unreachable">Could not reach server.</string>
+    <string name="error_pairing_expired">Code expired. Try connecting again.</string>
+    <string name="error_session_revoked">This device was logged out. Connect again.</string>
+    <string name="action_acknowledge">Acknowledge</string>
+    <string name="channel_question_name">Questions</string>
+    <string name="channel_question_desc">Open questions waiting for an answer</string>
+    <string name="channel_error_name">Errors</string>
+    <string name="channel_error_desc">Error alerts</string>
+    <string name="channel_warn_name">Warnings</string>
+    <string name="channel_warn_desc">Warning alerts</string>
+    <string name="channel_info_name">Info</string>
+    <string name="channel_info_desc">Informational notifications</string>
+</resources>

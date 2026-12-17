@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{AppendHeaders, IntoResponse, Response},
 };
 use psst_protocol::Level;
@@ -16,7 +16,7 @@ use webauthn_rs::prelude::{
 
 use super::{
     ApiError, ApiResult, Credential, DEVICE, PAIRING, SESSION, Session, cookie, keep_cookie,
-    set_cookie,
+    session_token, set_cookie,
 };
 use crate::{
     app::App,
@@ -24,7 +24,8 @@ use crate::{
 };
 
 pub async fn me(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Response> {
-    let session = match cookie(&headers, SESSION) {
+    let cookie_token = cookie(&headers, SESSION);
+    let session = match session_token(&headers) {
         Some(token) => app.store().session(token, app.settings.session)?,
         None => None,
     };
@@ -35,12 +36,19 @@ pub async fn me(State(app): State<Arc<App>>, headers: HeaderMap) -> ApiResult<Re
         };
         return Ok((StatusCode::UNAUTHORIZED, Json(json!({ "next": next }))).into_response());
     };
-    Ok(Json(json!({
+    let body = Json(json!({
         "device": { "id": device.id, "name": device.name, "acts": device.acts },
         "vapid": app.pusher.public_key(),
         "connected": *app.upstream.connected().borrow(),
-    }))
-    .into_response())
+    }));
+    match cookie_token {
+        Some(token) => Ok((
+            [set_cookie(SESSION, token, app.settings.session.as_secs())],
+            body,
+        )
+            .into_response()),
+        None => Ok(body.into_response()),
+    }
 }
 
 pub async fn start_login(
@@ -209,6 +217,23 @@ pub async fn finish_pair_login(
     add_device(&app, token, approval)
 }
 
+pub async fn complete_pairing(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let (token, approval) = approved(&app, &headers)?;
+    let (device, session, cookies) = create_device(&app, token, approval)?;
+    Ok((
+        cookies,
+        Json(json!({
+            "device": { "id": device.id, "name": device.name, "acts": device.acts },
+            "device_id": device.id,
+            "session_token": session,
+            "vapid": app.pusher.public_key(),
+        })),
+    ))
+}
+
 fn approved<'a>(app: &App, headers: &'a HeaderMap) -> ApiResult<(&'a str, Approval)> {
     let token = cookie(headers, PAIRING).ok_or_else(no_pairing)?;
     let pairing = app.store().pairing(token)?.ok_or_else(no_pairing)?;
@@ -218,7 +243,13 @@ fn approved<'a>(app: &App, headers: &'a HeaderMap) -> ApiResult<(&'a str, Approv
     Ok((token, approval))
 }
 
-fn add_device(app: &App, token: &str, approval: Approval) -> ApiResult<impl IntoResponse + use<>> {
+type AuthCookies = AppendHeaders<[(HeaderName, HeaderValue); 3]>;
+
+fn create_device(
+    app: &App,
+    token: &str,
+    approval: Approval,
+) -> ApiResult<(Device, String, AuthCookies)> {
     let device = Device {
         id: Uuid::new_v4(),
         name: approval.name,
@@ -241,6 +272,11 @@ fn add_device(app: &App, token: &str, approval: Approval) -> ApiResult<impl Into
         keep_cookie(DEVICE, &device.id.to_string()),
         set_cookie(PAIRING, "", 0),
     ]);
+    Ok((device, session, cookies))
+}
+
+fn add_device(app: &App, token: &str, approval: Approval) -> ApiResult<impl IntoResponse + use<>> {
+    let (_, _, cookies) = create_device(app, token, approval)?;
     Ok((cookies, Json(json!({}))))
 }
 

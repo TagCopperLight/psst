@@ -26,6 +26,11 @@ pub enum Payload {
         title: String,
         body: String,
         url: String,
+        category: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
     },
     Close {
         tag: String,

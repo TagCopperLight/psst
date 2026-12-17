@@ -208,18 +208,21 @@ fn show(tag: String, message: &Message, source: &str, url: String) -> Payload {
         Some(key) => format!("{source} · {key}"),
         None => source.to_string(),
     };
-    let kind = match (&message.form, message.level) {
-        (Some(_), _) => "Question",
-        (None, Level::Error) => "Error",
-        (None, Level::Warn) => "Warn",
-        (None, Level::Info) => "Info",
-        (None, Level::Debug) => "Debug",
+    let (kind, category) = match (&message.form, message.level) {
+        (Some(_), _) => ("Question", "question"),
+        (None, Level::Error) => ("Error", "error"),
+        (None, Level::Warn) => ("Warn", "warn"),
+        (None, Level::Info) => ("Info", "info"),
+        (None, Level::Debug) => ("Debug", "debug"),
     };
     Payload::Show {
         tag,
         title: format!("{kind} · {place}"),
         body: message.summary.clone(),
         url,
+        category,
+        source: Some(source.to_string()),
+        key: message.key.clone(),
     }
 }
 

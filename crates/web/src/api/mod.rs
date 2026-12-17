@@ -39,6 +39,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/login", post(auth::start_login))
         .route("/api/login/finish", post(auth::finish_login))
         .route("/api/pair", post(auth::start_pairing).get(auth::pairing))
+        .route("/api/pair/complete", post(auth::complete_pairing))
         .route("/api/pair/passkey", post(auth::start_registration))
         .route("/api/pair/finish", post(auth::finish_registration))
         .route("/api/pair/login", post(auth::start_pair_login))
@@ -115,10 +116,23 @@ impl FromRequestParts<Arc<App>> for Session {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> ApiResult<Self> {
-        let token = cookie(&parts.headers, SESSION).ok_or(ApiError::LoggedOut)?;
+        let token = session_token(&parts.headers).ok_or(ApiError::LoggedOut)?;
         let device = app.store().session(token, app.settings.session)?;
         device.map(Session).ok_or(ApiError::LoggedOut)
     }
+}
+
+pub fn session_token(headers: &HeaderMap) -> Option<&str> {
+    cookie(headers, SESSION).or_else(|| bearer_token(headers))
+}
+
+pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|raw| raw.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
 }
 
 pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
