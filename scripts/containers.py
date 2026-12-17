@@ -21,7 +21,11 @@ SERVICE = "com.docker.compose.service"
 
 def topic(name: str, labels: dict) -> str:
     project, service = labels.get(PROJECT), labels.get(SERVICE)
-    return f"containers/{project}-{service}" if project and service else f"containers/{name}"
+    if not (project and service):
+        return f"containers/{name}"
+    if service == project or project.endswith(f"-{service}"):
+        return f"containers/{project}"
+    return f"containers/{project}-{service.removeprefix(f'{project}-')}"
 
 
 @dataclass

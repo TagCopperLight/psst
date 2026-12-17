@@ -1,6 +1,6 @@
 import unittest
 
-from containers import LOOP_WINDOW, PROJECT, SERVICE, Containers
+from containers import LOOP_WINDOW, PROJECT, SERVICE, Containers, topic
 
 
 def event(action: str) -> dict:
@@ -41,6 +41,16 @@ class ContainersTest(unittest.TestCase):
     def test_compose_containers_take_their_project_and_service_as_key(self):
         labelled = {"Action": "oom", "Actor": {"Attributes": {"name": "app-db-1", PROJECT: "app", SERVICE: "db"}}}
         self.assertEqual(Containers().read(labelled, 0).key, "containers/app-db")
+
+    def test_keys_never_repeat_a_word_the_project_and_service_share(self):
+        cases = {
+            ("immich", "immich-server"): "containers/immich-server",
+            ("caddy", "caddy"): "containers/caddy",
+            ("hop-web", "web"): "containers/hop-web",
+            ("gateway", "caddy"): "containers/gateway-caddy",
+        }
+        for (project, service), key in cases.items():
+            self.assertEqual(topic("c-1", {PROJECT: project, SERVICE: service}), key)
 
     def test_at_start_every_running_container_reports_its_state(self):
         containers = Containers(lambda name: f"logs for {name}")
