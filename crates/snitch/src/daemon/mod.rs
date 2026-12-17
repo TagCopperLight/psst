@@ -30,6 +30,7 @@ const QUEUE: usize = 64;
 
 struct Daemon {
     socket: PathBuf,
+    script_states: PathBuf,
     scripts: HashMap<String, Script>,
     state: Mutex<State>,
     runs: Mutex<HashMap<String, String>>,
@@ -49,7 +50,7 @@ pub async fn serve(settings: Settings) -> Result<()> {
     }
     DirBuilder::new()
         .recursive(true)
-        .mode(0o700)
+        .mode(0o711)
         .create(&settings.state)
         .with_context(|| format!("creating {}", settings.state.display()))?;
     let state = State::open(&settings.state.join("snitch.db"))?;
@@ -72,6 +73,7 @@ pub async fn serve(settings: Settings) -> Result<()> {
     tokio::spawn(upstream.run(up_rx, outcomes));
     let daemon = Arc::new(Daemon {
         socket: settings.socket,
+        script_states: settings.state.join("scripts"),
         scripts: settings
             .scripts
             .iter()

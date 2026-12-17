@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import select
 import subprocess
 import sys
@@ -37,9 +38,11 @@ class Container:
 
 
 class Containers:
-    def __init__(self, container_log=None):
+    def __init__(self, container_log=None, reported: dict[str, str] | None = None, save=None):
         self.containers: dict[str, Container] = {}
         self.container_log = container_log or (lambda name: None)
+        self.reported = reported if reported is not None else {}
+        self.save = save or (lambda reported: None)
 
     def start(self, found: list[dict]) -> list[Report]:
         reports = []
@@ -56,7 +59,9 @@ class Containers:
                     level, summary = "info", "Healthy"
                 case _:
                     level, summary = "info", "Running"
-            reports.append(self.report(name, container, level, summary))
+            container.broken = level == "error"
+            if self.reported.get(container.key) != summary:
+                reports.append(self.report(name, container, level, summary))
         return reports
 
     def read(self, event: dict, now: float) -> Report | None:
@@ -88,6 +93,8 @@ class Containers:
     def report(self, name: str, container: Container, level: str, summary: str) -> Report:
         container.broken = level == "error"
         body = self.container_log(name) if container.broken else None
+        self.reported[container.key] = summary
+        self.save(self.reported)
         return Report(level, container.key, summary, body=body)
 
     def next_settled(self) -> float | None:
@@ -96,11 +103,11 @@ class Containers:
 
     def settle(self, now: float) -> list[Report]:
         settled = []
-        for container in self.containers.values():
+        for name, container in self.containers.items():
             if container.broken and container.up_since is not None and now - container.up_since >= LOOP_WINDOW:
                 container.broken = False
                 container.deaths = []
-                settled.append(Report("info", container.key, "Running again"))
+                settled.append(self.report(name, container, "info", "Running again"))
         return settled
 
 
@@ -131,8 +138,24 @@ def running() -> list[dict]:
     return json.loads(docker("inspect", *ids)) if ids else []
 
 
+def load_reported(path: str) -> dict[str, str]:
+    try:
+        with open(path) as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return {}
+
+
+def save_reported(path: str, reported: dict[str, str]) -> None:
+    written = f"{path}.new"
+    with open(written, "w") as file:
+        json.dump(reported, file, sort_keys=True)
+    os.replace(written, path)
+
+
 def main() -> None:
-    containers = Containers(read_container_log)
+    state = os.path.join(os.environ["STATE_DIRECTORY"], "containers.json")
+    containers = Containers(read_container_log, load_reported(state), lambda reported: save_reported(state, reported))
     for report in containers.start(running()):
         send(report)
     disconnects = 0
