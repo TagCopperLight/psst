@@ -1,7 +1,10 @@
 use std::{
     collections::VecDeque,
     convert::Infallible,
+    fs::DirBuilder,
+    os::unix::fs::{DirBuilderExt, chown},
     os::unix::process::ExitStatusExt,
+    path::PathBuf,
     process::{ExitStatus, Stdio},
     sync::Arc,
     time::Duration,
@@ -17,9 +20,11 @@ use tokio::{
     time::sleep,
 };
 
+use nix::unistd::User;
+
 use super::Daemon;
 use crate::{
-    command::{SECRET, SOCKET},
+    command::{SECRET, SOCKET, STATE},
     schedule::next_run,
     settings::Script,
     upstream::Up,
@@ -101,10 +106,13 @@ impl Daemon {
         long_running: bool,
     ) -> Result<(ExitStatus, Vec<u8>)> {
         let secret = random_token();
-        let mut process = as_user(&script.user, command)?;
+        let account = account(&script.user)?;
+        let state = self.script_state(&script.name, &account)?;
+        let mut process = as_user(&account, command)?;
         process
             .env(SECRET, &secret)
             .env(SOCKET, &self.socket)
+            .env(STATE, &state)
             .stdin(if stdin.is_some() {
                 Stdio::piped()
             } else {
@@ -172,6 +180,19 @@ impl Daemon {
         ran
     }
 
+    fn script_state(&self, name: &str, account: &User) -> Result<PathBuf> {
+        let dir = self.script_states.join(name);
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o711)
+            .create(&self.script_states)
+            .and_then(|()| DirBuilder::new().recursive(true).mode(0o700).create(&dir))
+            .with_context(|| format!("creating {}", dir.display()))?;
+        chown(&dir, Some(account.uid.as_raw()), Some(account.gid.as_raw()))
+            .with_context(|| format!("giving {} to {}", dir.display(), account.name))?;
+        Ok(dir)
+    }
+
     async fn fail(&self, script: &str, summary: String, body: Option<Body>) {
         self.failing().insert(script.to_owned());
         self.report(script, Level::Warn, summary, body).await;
@@ -213,16 +234,16 @@ fn stderr_body(bytes: &[u8]) -> Option<Body> {
     })
 }
 
-fn as_user(user: &str, command: &str) -> Result<Process> {
-    let current = nix::unistd::User::from_uid(nix::unistd::getuid())?
-        .context("the snitch's own user has no name")?;
-    if current.name == user {
+fn account(user: &str) -> Result<User> {
+    User::from_name(user)?.with_context(|| format!("no user {user:?}"))
+}
+
+fn as_user(account: &User, command: &str) -> Result<Process> {
+    if account.uid == nix::unistd::getuid() {
         let mut process = Process::new("sh");
         process.arg("-c").arg(command);
         return Ok(process);
     }
-    let account =
-        nix::unistd::User::from_name(user)?.with_context(|| format!("no user {user:?}"))?;
     let mut process = Process::new("setpriv");
     process
         .arg(format!("--reuid={}", account.uid))

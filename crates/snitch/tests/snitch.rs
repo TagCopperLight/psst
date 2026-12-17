@@ -225,3 +225,17 @@ async fn a_failing_script_reports_under_snitch_key_and_recovers() {
     .await;
     assert_eq!(recovered.summary, "The script runs again");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_script_keeps_state_in_its_own_folder() {
+    let server = psst_e2e::start().await;
+    let scripts = script(
+        "keeper",
+        "echo kept > \"$STATE_DIRECTORY/kept\"; exec sleep 600",
+        None,
+    );
+    let _snitch = start(&server, &scripts);
+    let kept = server.dir.path().join("snitch/scripts/keeper/kept");
+    let text = eventually(async || std::fs::read_to_string(&kept).ok()).await;
+    assert_eq!(text, "kept\n");
+}

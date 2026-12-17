@@ -8,6 +8,7 @@ use tokio::{
 
 pub const SECRET: &str = "PSST_SNITCH";
 pub const SOCKET: &str = "PSST_SNITCH_SOCKET";
+pub const STATE: &str = "STATE_DIRECTORY";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

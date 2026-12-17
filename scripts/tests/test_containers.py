@@ -71,3 +71,17 @@ class ContainersTest(unittest.TestCase):
         )
         back = {"Action": "health_status: healthy", "Actor": {"Attributes": {"name": "app-web-1"}}}
         self.assertEqual(containers.read(back, 0).summary, "Healthy again")
+
+    def test_a_restart_reports_only_containers_whose_state_changed(self):
+        saved = []
+        first = Containers(save=lambda reported: saved.append(dict(reported)))
+        first.start([inspected("app-db-1", {PROJECT: "app", SERVICE: "db"}, "healthy"), inspected("plain", None, None)])
+        again = Containers(lambda name: "logs", dict(saved[-1]))
+        reports = again.start(
+            [
+                inspected("app-db-1", {PROJECT: "app", SERVICE: "db"}, "unhealthy"),
+                inspected("plain", None, None),
+                inspected("new", None, None),
+            ]
+        )
+        self.assertEqual([(r.key, r.summary) for r in reports], [("containers/app-db", "Unhealthy"), ("containers/new", "Running")])

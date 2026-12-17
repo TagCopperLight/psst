@@ -279,7 +279,7 @@ a.row:hover, .row[role="button"]:hover { background: var(--surface); cursor: poi
 .message-row .tag-source { width: calc(7ch + 14px); justify-content: center; padding-right: 0; }
 .message-row.joined .clock { visibility: hidden; }
 .message-row.joined .tag-source { display: none; }
-.message-row.joined .tag:has(.tag-source) { padding-left: 7px; margin-left: calc(7ch + 15px); }
+.message-row.joined .tag:has(.tag-source) { padding-left: 7px; margin-left: calc(7ch + 15px); max-width: calc(100% - 7ch - 15px); }
 
 .message-row .row-meta { display: inline-flex; align-items: center; gap: 8px; flex: none; justify-self: end; }
 .message-row .what { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
@@ -504,7 +504,7 @@ a.row:hover, .row[role="button"]:hover { background: var(--surface); cursor: poi
   .message-row .tag { grid-area: tag; justify-self: start; }
   .message-row.joined .clock { visibility: visible; }
   .message-row.joined .tag-source { display: inline-flex; }
-  .message-row.joined .tag:has(.tag-source) { padding-left: 0; margin-left: 0; }
+  .message-row.joined .tag:has(.tag-source) { padding-left: 0; margin-left: 0; max-width: 100%; }
   .message-row .clock { grid-area: time; justify-self: end; }
   .message-row .what { grid-area: what; }
   .message-row .row-meta { grid-area: meta; align-self: center; }
