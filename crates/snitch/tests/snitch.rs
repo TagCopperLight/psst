@@ -55,7 +55,7 @@ fn script(name: &str, run: &str, answer: Option<&str>) -> String {
         .map(|a| format!("answer = {a:?}\n"))
         .unwrap_or_default();
     format!(
-        "[[script]]\nname = {name:?}\nuser = {:?}\nrun = {run:?}\n{answer}",
+        "[[script]]\nname = {name:?}\nuser = {:?}\nrun = {run:?}\ntopics = [{name:?}]\n{answer}",
         user()
     )
 }
@@ -71,28 +71,35 @@ async fn eventually<T>(mut check: impl AsyncFnMut() -> Option<T>) -> T {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn scripts_report_and_ask_under_their_own_name() {
+async fn scripts_report_and_ask_only_under_their_own_topics() {
     let server = psst_e2e::start().await;
     let out = server.dir.path().join("out");
     std::fs::create_dir(&out).unwrap();
     let scripts = [
-        script("hello", "snitch send --key greet 'hello from a script'; exec sleep 600", None),
+        script(
+            "hello",
+            &format!(
+                "snitch send --key python/disk 'stray' || touch {}/refused; snitch send --key hello/greet 'hello from a script'; exec sleep 600",
+                out.display()
+            ),
+            None,
+        ),
         script(
             "python",
             &format!(
-                "PYTHONPATH={} python3 -c \"from snitch import Report, send; send(Report('warn', 'disk', 'disk full', body='sda1'))\"; exec sleep 600",
+                "PYTHONPATH={} python3 -c \"from snitch import Report, send; send(Report('warn', 'python/disk', 'disk full', body='sda1'))\"; exec sleep 600",
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts").display()
             ),
             None,
         ),
         script(
             "drift",
-            &format!("echo '{FORM}' | snitch ask --form - --key hosts --wait 'apply drift?' > {}/waited.json; exec sleep 600", out.display()),
+            &format!("echo '{FORM}' | snitch ask --form - --key drift/hosts --wait 'apply drift?' > {}/waited.json; exec sleep 600", out.display()),
             None,
         ),
         script(
             "reboot",
-            &format!("echo '{FORM}' | snitch ask --form - --key now --expires-in 3d 'reboot?'; exec sleep 600"),
+            &format!("echo '{FORM}' | snitch ask --form - --key reboot/now --expires-in 3d 'reboot?'; exec sleep 600"),
             Some(&format!("cat > {}/answered.json", out.display())),
         ),
     ]
@@ -110,6 +117,7 @@ async fn scripts_report_and_ask_under_their_own_name() {
     };
     let hello = eventually(async || messages(&mut view, history.clone()).await.pop()).await;
     assert_eq!(hello.summary, "hello from a script");
+    assert!(out.join("refused").exists());
     let history = Request::History {
         source: Some("laptop".into()),
         key: Some("python/disk".into()),
@@ -203,7 +211,7 @@ async fn a_failing_script_reports_under_snitch_key_and_recovers() {
     })
     .await;
     assert_eq!(warning.key.as_deref(), Some("snitch/broken"));
-    assert!(warning.summary.contains("\"broken\" ended with"));
+    assert_eq!(warning.summary, "The script stopped with an error (exit 1)");
     let body = warning.body.expect("failing script has a body");
     assert_eq!(body.media_type, "text/plain");
     assert_eq!(body.data, b"docker socket vanished");
@@ -215,5 +223,5 @@ async fn a_failing_script_reports_under_snitch_key_and_recovers() {
             .find(|m| m.level == psst_protocol::Level::Info)
     })
     .await;
-    assert_eq!(recovered.summary, "\"broken\" succeeded");
+    assert_eq!(recovered.summary, "The script runs again");
 }

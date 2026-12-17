@@ -36,22 +36,32 @@ impl Daemon {
     }
 
     async fn call(&self, request: Request) -> Result<Call> {
-        let script = self
+        let name = self
             .runs()
             .get(&request.secret)
             .cloned()
             .context("only the scripts the snitch starts can speak through it")?;
+        let script = &self.scripts[&name];
+        let owned = |key: &str| {
+            ensure!(
+                script.owns(key),
+                "the script {name:?} can't write to {key:?}: its topics are {}",
+                script.topics.join(", ")
+            );
+            Ok(())
+        };
         match request.command {
-            Command::Send { mut message } => {
+            Command::Send { message } => {
                 ensure!(message.form.is_none(), "a question goes through ask");
-                message.key = message.key.map(|key| format!("{script}/{key}"));
+                if let Some(key) = &message.key {
+                    owned(key)?;
+                }
                 self.sent(message).await.map(Call::Done)
             }
-            Command::Ask { mut message, wait } => {
+            Command::Ask { message, wait } => {
                 ensure!(message.form.is_some(), "a question needs a form");
-                let key = message.key.context("a question needs a key")?;
-                message.key = Some(format!("{script}/{key}"));
-                self.state().add_question(message.id, &script)?;
+                owned(message.key.as_deref().context("a question needs a key")?)?;
+                self.state().add_question(message.id, &name)?;
                 let question = message.id;
                 let waiting = wait.then(|| {
                     let (send, receive) = oneshot::channel();

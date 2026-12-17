@@ -72,7 +72,9 @@ export interface DeviceRow {
 
 export const rank = (level: Level) => LEVELS.indexOf(level);
 
-export const isProblem = (topic: TopicView) => rank(topic.state.message.level) >= rank("warn");
+export const isLoud = (level: Level) => rank(level) >= rank("warn");
+
+export const isProblem = (topic: TopicView) => isLoud(topic.state.message.level);
 
 export const worstFirst = (a: TopicView, b: TopicView) =>
   rank(b.state.message.level) - rank(a.state.message.level) || b.state.message.time.localeCompare(a.state.message.time);

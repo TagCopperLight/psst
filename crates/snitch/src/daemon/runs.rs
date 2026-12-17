@@ -1,6 +1,7 @@
 use std::{
     collections::VecDeque,
     convert::Infallible,
+    os::unix::process::ExitStatusExt,
     process::{ExitStatus, Stdio},
     sync::Arc,
     time::Duration,
@@ -27,6 +28,7 @@ use crate::{
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 const RECOVERY_DELAY: Duration = Duration::from_secs(30);
 const MAX_STDERR: usize = 16 * 1024;
+const RUNS_AGAIN: &str = "The script runs again";
 
 impl Daemon {
     pub(super) async fn schedule(self: Arc<Self>, script: Script) -> Infallible {
@@ -40,7 +42,7 @@ impl Daemon {
             if let Err(error) = self.wait_for_next_run(&script.name, when).await {
                 self.fail(
                     &script.name,
-                    format!("Can't schedule {:?}: {error:#}", script.name),
+                    format!("Can't schedule the script: {error:#}"),
                     None,
                 )
                 .await;
@@ -72,28 +74,18 @@ impl Daemon {
         match self.run(script, command, stdin, long_running).await {
             Ok((status, _)) if status.success() => {
                 if self.failing().remove(&script.name) {
-                    self.report(
-                        &script.name,
-                        Level::Info,
-                        format!("{:?} succeeded", script.name),
-                        None,
-                    )
-                    .await;
+                    self.report(&script.name, Level::Info, RUNS_AGAIN.into(), None)
+                        .await;
                 }
             }
             Ok((status, stderr)) => {
                 let body = stderr_body(&stderr);
-                self.fail(
-                    &script.name,
-                    format!("{:?} ended with {status}", script.name),
-                    body,
-                )
-                .await
+                self.fail(&script.name, stopped(status), body).await
             }
             Err(error) => {
                 self.fail(
                     &script.name,
-                    format!("Can't run {:?}: {error:#}", script.name),
+                    format!("Can't start the script: {error:#}"),
                     None,
                 )
                 .await
@@ -161,7 +153,7 @@ impl Daemon {
                             self.report(
                                 &script.name,
                                 Level::Info,
-                                format!("{:?} is running again", script.name),
+                                RUNS_AGAIN.into(),
                                 None,
                             )
                             .await;
@@ -201,6 +193,14 @@ impl Daemon {
         let (reply, receive) = oneshot::channel();
         self.up.send(Up::Send(message, reply)).await?;
         receive.await?
+    }
+}
+
+fn stopped(status: ExitStatus) -> String {
+    match (status.code(), status.signal()) {
+        (Some(code), _) => format!("The script stopped with an error (exit {code})"),
+        (None, Some(signal)) => format!("The script was killed by signal {signal}"),
+        (None, None) => format!("The script stopped: {status}"),
     }
 }
 

@@ -42,6 +42,14 @@ pub struct Script {
     pub when: Option<String>,
     pub run: String,
     pub answer: Option<String>,
+    pub topics: Vec<String>,
+}
+
+impl Script {
+    pub fn owns(&self, key: &str) -> bool {
+        let topic = key.split('/').next().unwrap_or(key);
+        self.topics.iter().any(|owned| owned == topic)
+    }
 }
 
 fn default_key() -> PathBuf {
@@ -67,6 +75,7 @@ impl Settings {
         let file: File = toml::from_str(&text)
             .with_context(|| format!("reading the settings {}", path.display()))?;
         let mut names = HashSet::new();
+        let mut topics = HashSet::new();
         for script in &file.scripts {
             ensure!(
                 !script.name.is_empty() && !script.name.contains('/'),
@@ -74,14 +83,26 @@ impl Settings {
                 script.name
             );
             ensure!(
-                script.name != "snitch",
-                "the name \"snitch\" is reserved for the snitch itself"
-            );
-            ensure!(
                 names.insert(&script.name),
                 "two scripts are called {:?}",
                 script.name
             );
+            ensure!(
+                !script.topics.is_empty(),
+                "the script {:?} lists no topics",
+                script.name
+            );
+            for topic in &script.topics {
+                ensure!(
+                    !topic.is_empty() && !topic.contains('/'),
+                    "a topic can't be empty or hold a /: {topic:?}"
+                );
+                ensure!(
+                    topic != "snitch",
+                    "the topic \"snitch\" is reserved for the snitch itself"
+                );
+                ensure!(topics.insert(topic), "two scripts list the topic {topic:?}");
+            }
         }
         Ok(Self {
             name: file.name,

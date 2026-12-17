@@ -91,8 +91,8 @@ impl Store {
         };
         let mut marked = Vec::new();
         for (source, key, since, acknowledged) in overdue {
-            let since = timestamp(since)?.strftime("%Y-%m-%d %H:%M UTC");
-            let mut message = Message::new(Level::Error, format!("No news since {since}"));
+            let since = timestamp(since)?.strftime("%-d %b, %H:%M UTC");
+            let mut message = Message::new(Level::Error, format!("Overdue: nothing since {since}"));
             message.key = Some(key.clone());
             let signed = Signed::sign(SERVER, &self.key, &message)?;
             let record = insert(&tx, &source, &message, &signed)?

@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use psst_protocol::{Challenge, End, Event, Level, Message, Reply, Request, Signed, Topic};
 use uuid::Uuid;
 
@@ -10,17 +10,21 @@ pub struct Acts(bool);
 
 impl App {
     pub fn log_in(&self, challenge: &Challenge, login: &Signed<Challenge>) -> Result<Acts> {
-        let checked = self
-            .views
-            .get(&login.signer)
-            .context("unknown view")
-            .and_then(|view| {
-                let answer = login.open(&view.key)?;
-                ensure!(&answer == challenge, "answer to another challenge");
-                Ok(Acts(view.acts))
-            });
+        let checked = match self.views.get(&login.signer) {
+            None => Err(anyhow!(
+                "Refused the view {:?}, which isn't in its settings",
+                login.signer
+            )),
+            Some(view) => login
+                .open(&view.key)
+                .and_then(|answer| {
+                    ensure!(&answer == challenge, "answer to another challenge");
+                    Ok(Acts(view.acts))
+                })
+                .with_context(|| format!("Refused the view {:?}", login.signer)),
+        };
         if let Err(error) = &checked {
-            let summary = format!("Refused the view {:?}: {error:#}", login.signer);
+            let summary = format!("{error:#}");
             let mut message = Message::new(Level::Warn, summary);
             message.key = Some("views".into());
             self.record_or_log(message);

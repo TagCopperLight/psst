@@ -47,7 +47,7 @@ async fn news_made_before_the_due_time_clears_an_overdue_error() {
             .message()
             .unwrap()
             .summary
-            .starts_with("No news since")
+            .starts_with("Overdue: nothing since")
     );
 
     let mut late = on_key(Level::Info, "backup");

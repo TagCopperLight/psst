@@ -4,7 +4,7 @@ import { useCallback, useState } from "preact/hooks";
 import { post } from "./api";
 import { answerPath, sourcePath, topicPath } from "./router";
 import { canAct, questionId, questions } from "./state";
-import type { RecordView, TopicView } from "./types";
+import { isLoud, type RecordView, type TopicView } from "./types";
 import { BodyMark, Button, Check, clock, Dot, fullTime, MessageBody, parseTime, Sheet, type Tone, Undo } from "./ui";
 
 export function Crumb({ source, topicKey }: { source: string; topicKey?: string }) {
@@ -68,11 +68,13 @@ export function Where({ source, topicKey, link = true }: { source: string; topic
   );
 }
 
-
 const fromLink = (event: Event) => Boolean((event.target as Element).closest("a"));
 
-function MessageRow({ records, inTopic, open }: { records: RecordView[]; inTopic: boolean; open: () => unknown }) {
+const RUN = 5 * 60 * 1000;
+
+function MessageRow({ records, inTopic, joined, open }: { records: RecordView[]; inTopic: boolean; joined: boolean; open: () => unknown }) {
   const message = records[0].message;
+  const loud = !inTopic && isLoud(message.level);
   const meta = (records.length > 1 || message.body) && (
     <span class="row-meta">
       {records.length > 1 && <span class="times">×{records.length}</span>}
@@ -81,7 +83,7 @@ function MessageRow({ records, inTopic, open }: { records: RecordView[]; inTopic
   );
   return (
     <div
-      class="row message-row"
+      class={`row message-row ${joined ? "joined" : ""} ${loud ? `loud ${message.level}` : ""}`}
       role="button"
       tabIndex={0}
       onClick={(event) => fromLink(event) || open()}
@@ -92,11 +94,11 @@ function MessageRow({ records, inTopic, open }: { records: RecordView[]; inTopic
       </time>
       <Dot tone={tone(records[0])} />
       {!inTopic && <Where source={records[0].source} topicKey={message.key} />}
-      {!inTopic && meta}
       <span class="what">
         <span class="summary">{message.summary}</span>
         {inTopic && meta}
       </span>
+      {!inTopic && meta}
     </div>
   );
 }
@@ -109,8 +111,8 @@ export function MessageList({ records, inTopic = false }: { records: RecordView[
       {days(records).map(([day, groups]) => (
         <Fragment key={day}>
           {!inTopic && <p class="day pinned">{day}</p>}
-          {groups.map((group) => (
-            <MessageRow key={group[0].seq} records={group} inTopic={inTopic} open={() => setOpened(group)} />
+          {groups.map((group, index) => (
+            <MessageRow key={group[0].seq} records={group} inTopic={inTopic} joined={!inTopic && index > 0 && follows(groups[index - 1], group)} open={() => setOpened(group)} />
           ))}
         </Fragment>
       ))}
@@ -161,6 +163,9 @@ export function MessagePanel({ records, inTopic = false, close }: { records: Rec
     </Sheet>
   );
 }
+
+const follows = (above: RecordView[], row: RecordView[]) =>
+  above[0].source === row[0].source && parseTime(above.at(-1)!.message.time) - parseTime(row[0].message.time) <= RUN;
 
 export const likeness = ({ seq, source, signer, message }: RecordView) =>
   message.form ? `question ${seq}` : JSON.stringify([source, signer, message.key, message.level, message.summary, message.body?.type, message.body?.data]);
