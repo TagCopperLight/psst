@@ -50,7 +50,6 @@ flowchart LR
 | [VIEWS](features/VIEWS.md)       | What views get from the server and their keys         |
 | [WEB](features/WEB.md)           | The web app, its devices and notifications            |
 | [DESKTOP](features/DESKTOP.md)   | The Linux desktop tray and D-Bus notifications        |
-| [MOBILE](features/MOBILE.md)     | The Android app and native UnifiedPush notifications  |
 | [RELAY](features/RELAY.md)       | Carrying a machine's messages and outcomes            |
 | [SNITCH](features/SNITCH.md)     | The scripts it runs and how they talk to it           |
 | [SERVER](features/SERVER.md)     | Settings and stored data                              |
