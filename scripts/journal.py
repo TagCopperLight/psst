@@ -12,9 +12,18 @@ from snitch import Report, send
 UNIT_FAILED = "d9b373ed55a64feb8242e02dbe79a49c"
 UNIT_STARTED = "39f53479d3a045ac8e11786248231fbf"
 UNIT_SUCCEEDED = "7ad2d189f7e94e70a38c781354912448"
+RECOVERED = "Recovered"
 TIMER_MARGIN = 3600
 LOG_LINES = 50
 MAX_BODY = 16384
+RESULTS = {
+    "exit-code": "exited with an error",
+    "signal": "killed by a signal",
+    "core-dump": "crashed",
+    "timeout": "timed out",
+    "watchdog": "stopped answering its watchdog",
+    "start-limit-hit": "restarted too often",
+}
 
 
 @dataclass
@@ -30,24 +39,35 @@ class Journal:
         failed: set[str],
         unit_log=None,
         save=None,
+        units: dict[str, str | None] | None = None,
+        every_unit: bool = True,
     ):
         self.programs = {
             name: spec if isinstance(spec, Program) else Program(spec)
             for name, spec in programs.items()
         }
+        self.units = units or {}
+        self.every_unit = every_unit
         self.failed = failed
         self.unit_log = unit_log or (lambda unit, invocation: None)
         self.save = save or (lambda failed: None)
 
+    def key(self, unit: str) -> str | None:
+        if unit in self.units:
+            return self.units[unit]
+        return f"units/{unit.removesuffix('.service')}" if self.every_unit else None
+
     def start(self, failed_now: set[str], active_state) -> list[Report]:
+        failed_now = {unit for unit in failed_now if self.key(unit)}
         reports = [
-            unit_report(unit, "error", f"{unit} is failed", self.unit_log(unit, None))
+            Report("error", self.key(unit), "Failed", body=self.unit_log(unit, None))
             for unit in sorted(failed_now)
         ]
         for unit in sorted(self.failed - failed_now):
             if active_state(unit) != "activating":
                 self.failed.remove(unit)
-                reports.append(unit_report(unit, "info", f"{unit} succeeded"))
+                if self.key(unit):
+                    reports.append(Report("info", self.key(unit), RECOVERED))
         self.failed |= failed_now
         self.save(self.failed)
         return reports
@@ -56,20 +76,24 @@ class Journal:
         field = lambda name: text(entry.get(name))
         unit = field("UNIT")
         if unit is not None:
+            key = self.key(unit)
+            if key is None:
+                return None
             message_id = field("MESSAGE_ID")
             if message_id == UNIT_FAILED:
                 self.failed.add(unit)
                 self.save(self.failed)
-                result = field("UNIT_RESULT") or "failed"
+                result = field("UNIT_RESULT")
+                summary = f"Failed: {RESULTS.get(result, result)}" if result else "Failed"
                 body = self.unit_log(unit, field("INVOCATION_ID"))
-                return unit_report(unit, "error", f"{unit} failed: {result}", body), unit
+                return Report("error", key, summary, body=body), unit
             done = message_id == UNIT_SUCCEEDED or (
                 message_id == UNIT_STARTED and field("JOB_RESULT") == "done"
             )
             if done and unit in self.failed:
                 self.failed.remove(unit)
                 self.save(self.failed)
-                return unit_report(unit, "info", f"{unit} succeeded"), None
+                return Report("info", key, RECOVERED), None
             return None
         identifier = field("SYSLOG_IDENTIFIER")
         message = field("MESSAGE")
@@ -81,14 +105,10 @@ class Journal:
             parts = [field(name) for name in program.keys]
             if None in parts:
                 return None
-            key = "/".join([identifier, *parts])
+            key = "/".join(parts)
         summary, body = split_message(message)
         report = Report(level(field("PRIORITY")), key, summary, body=body)
         return report, program.timer
-
-
-def unit_report(unit: str, level: str, summary: str, body: str | None = None) -> Report:
-    return Report(level, f"units/{unit}", summary, body=body)
 
 
 def level(priority: str | None) -> str:
@@ -188,16 +208,24 @@ def read_unit_log(unit: str, invocation: str | None) -> str | None:
 
 
 def main() -> None:
-    programs = {}
+    settings = {}
     if len(sys.argv) > 1:
         with open(sys.argv[1], "rb") as file:
             settings = tomllib.load(file)
-        programs = {
-            p["identifier"]: Program(p.get("key", []), p.get("timer"))
-            for p in settings.get("program", [])
-        }
+    programs = {
+        p["identifier"]: Program(p.get("key", []), p.get("timer"))
+        for p in settings.get("program", [])
+    }
+    units = {u["name"]: u.get("key") for u in settings.get("unit", [])}
     state = os.path.join(os.environ["STATE_DIRECTORY"], "journal.json")
-    journal = Journal(programs, load_failed(state), read_unit_log, lambda failed: save_failed(state, failed))
+    journal = Journal(
+        programs,
+        load_failed(state),
+        read_unit_log,
+        lambda failed: save_failed(state, failed),
+        units,
+        settings.get("every_unit", True),
+    )
     for report in journal.start(failed_units(), active_state):
         send(report)
     follow = subprocess.Popen(

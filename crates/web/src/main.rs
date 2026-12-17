@@ -77,7 +77,7 @@ fn approve(settings: &Settings, code: &str, name: Option<String>) -> Result<()> 
     let approval = Approval {
         name: name.unwrap_or(pairing.hint),
         acts: true,
-        approver: "a command in the web app's container".into(),
+        approver: "the web app's container".into(),
     };
     store.approve(&code, &approval)?;
     println!(

@@ -15,10 +15,18 @@ MAX_BODY = 16384
 RECONNECT_TRIES = 3
 RECONNECT_DELAY = 5
 STABLE_AFTER = 60
+PROJECT = "com.docker.compose.project"
+SERVICE = "com.docker.compose.service"
+
+
+def topic(name: str, labels: dict) -> str:
+    project, service = labels.get(PROJECT), labels.get(SERVICE)
+    return f"containers/{project}-{service}" if project and service else f"containers/{name}"
 
 
 @dataclass
 class Container:
+    key: str
     deaths: list[float] = field(default_factory=list)
     broken: bool = False
     up_since: float | None = None
@@ -29,32 +37,54 @@ class Containers:
         self.containers: dict[str, Container] = {}
         self.container_log = container_log or (lambda name: None)
 
+    def start(self, found: list[dict]) -> list[Report]:
+        reports = []
+        for inspected in found:
+            name = inspected["Name"].removeprefix("/")
+            container = self.containers.setdefault(name, Container(topic(name, inspected["Config"]["Labels"] or {})))
+            state = inspected["State"]
+            match state["Status"], (state.get("Health") or {}).get("Status"):
+                case "restarting", _:
+                    level, summary = "error", "Restarting in a loop"
+                case _, "unhealthy":
+                    level, summary = "error", "Unhealthy"
+                case _, "healthy":
+                    level, summary = "info", "Healthy"
+                case _:
+                    level, summary = "info", "Running"
+            reports.append(self.report(name, container, level, summary))
+        return reports
+
     def read(self, event: dict, now: float) -> Report | None:
-        name = event.get("Actor", {}).get("Attributes", {}).get("name")
+        attributes = event.get("Actor", {}).get("Attributes", {})
+        name = attributes.get("name")
         if name is None:
             return None
-        container = self.containers.setdefault(name, Container())
+        container = self.containers.setdefault(name, Container(topic(name, attributes)))
         match event.get("Action"):
             case "oom":
-                level, summary = "error", f"{name} ran out of memory"
+                level, summary = "error", "Ran out of memory"
             case "health_status: unhealthy":
-                level, summary = "error", f"{name} is unhealthy"
+                level, summary = "error", "Unhealthy"
             case "health_status: healthy" if container.broken:
-                level, summary = "info", f"{name} is healthy"
+                level, summary = "info", "Healthy again"
             case "die":
                 container.up_since = None
                 container.deaths = [d for d in container.deaths if now - d <= LOOP_WINDOW] + [now]
                 if len(container.deaths) < LOOP_DEATHS:
                     return None
-                level, summary = "error", f"{name} is restarting in a loop"
+                level, summary = "error", "Restarting in a loop"
             case "start":
                 container.up_since = now
                 return None
             case _:
                 return None
+        return self.report(name, container, level, summary)
+
+    def report(self, name: str, container: Container, level: str, summary: str) -> Report:
         container.broken = level == "error"
-        body = self.container_log(name) if level == "error" else None
-        return Report(level, name, summary, body=body)
+        body = self.container_log(name) if container.broken else None
+        return Report(level, container.key, summary, body=body)
 
     def next_settled(self) -> float | None:
         ups = [c.up_since for c in self.containers.values() if c.broken and c.up_since is not None]
@@ -62,11 +92,11 @@ class Containers:
 
     def settle(self, now: float) -> list[Report]:
         settled = []
-        for name, container in self.containers.items():
+        for container in self.containers.values():
             if container.broken and container.up_since is not None and now - container.up_since >= LOOP_WINDOW:
                 container.broken = False
                 container.deaths = []
-                settled.append(Report("info", name, f"{name} is running again"))
+                settled.append(Report("info", container.key, "Running again"))
         return settled
 
 
@@ -91,8 +121,16 @@ def read_container_log(name: str) -> str | None:
     return None
 
 
+def running() -> list[dict]:
+    docker = lambda *args: subprocess.run(["docker", *args], capture_output=True, text=True, check=True).stdout
+    ids = docker("ps", "--quiet").split()
+    return json.loads(docker("inspect", *ids)) if ids else []
+
+
 def main() -> None:
     containers = Containers(read_container_log)
+    for report in containers.start(running()):
+        send(report)
     disconnects = 0
     while True:
         started = time.monotonic()

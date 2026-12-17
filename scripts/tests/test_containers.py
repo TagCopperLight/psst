@@ -1,10 +1,15 @@
 import unittest
 
-from containers import LOOP_WINDOW, Containers
+from containers import LOOP_WINDOW, PROJECT, SERVICE, Containers
 
 
 def event(action: str) -> dict:
     return {"Action": action, "Actor": {"Attributes": {"name": "web"}}}
+
+
+def inspected(name: str, labels: dict | None, health: str | None) -> dict:
+    state = {"Status": "running"} | ({"Health": {"Status": health}} if health else {})
+    return {"Name": f"/{name}", "Config": {"Labels": labels}, "State": state}
 
 
 class ContainersTest(unittest.TestCase):
@@ -13,10 +18,11 @@ class ContainersTest(unittest.TestCase):
         self.assertIsNone(containers.read(event("die"), 0))
         self.assertIsNone(containers.read(event("die"), 10))
         looping = containers.read(event("die"), 20)
-        self.assertEqual((looping.level, looping.key), ("error", "web"))
+        self.assertEqual((looping.level, looping.key, looping.summary), ("error", "containers/web", "Restarting in a loop"))
         containers.read(event("start"), 30)
         self.assertEqual(containers.next_settled(), 30 + LOOP_WINDOW)
-        self.assertEqual(containers.settle(30 + LOOP_WINDOW)[0].level, "info")
+        settled = containers.settle(30 + LOOP_WINDOW)[0]
+        self.assertEqual((settled.level, settled.summary), ("info", "Running again"))
         self.assertIsNone(containers.next_settled())
 
     def test_deaths_spread_out_are_no_loop(self):
@@ -30,4 +36,28 @@ class ContainersTest(unittest.TestCase):
         bad = containers.read(event("health_status: unhealthy"), 0)
         self.assertEqual((bad.level, bad.body), ("error", "logs for web"))
         ok = containers.read(event("health_status: healthy"), 0)
-        self.assertEqual((ok.level, ok.body), ("info", None))
+        self.assertEqual((ok.level, ok.summary, ok.body), ("info", "Healthy again", None))
+
+    def test_compose_containers_take_their_project_and_service_as_key(self):
+        labelled = {"Action": "oom", "Actor": {"Attributes": {"name": "app-db-1", PROJECT: "app", SERVICE: "db"}}}
+        self.assertEqual(Containers().read(labelled, 0).key, "containers/app-db")
+
+    def test_at_start_every_running_container_reports_its_state(self):
+        containers = Containers(lambda name: f"logs for {name}")
+        reports = containers.start(
+            [
+                inspected("app-db-1", {PROJECT: "app", SERVICE: "db"}, "healthy"),
+                inspected("app-web-1", {PROJECT: "app", SERVICE: "web"}, "unhealthy"),
+                inspected("plain", None, None),
+            ]
+        )
+        self.assertEqual(
+            [(r.level, r.key, r.summary, r.body) for r in reports],
+            [
+                ("info", "containers/app-db", "Healthy", None),
+                ("error", "containers/app-web", "Unhealthy", "logs for app-web-1"),
+                ("info", "containers/plain", "Running", None),
+            ],
+        )
+        back = {"Action": "health_status: healthy", "Actor": {"Attributes": {"name": "app-web-1"}}}
+        self.assertEqual(containers.read(back, 0).summary, "Healthy again")

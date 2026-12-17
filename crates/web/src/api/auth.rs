@@ -231,8 +231,7 @@ fn add_device(app: &App, token: &str, approval: Approval) -> ApiResult<impl Into
         store.open_session(device.id)?
     };
     let summary = format!(
-        "Added the device {}, which {}, approved by {}",
-        device.name,
+        "New device that {}, approved by {}",
         super::what_it_does(device.acts),
         approval.approver,
     );

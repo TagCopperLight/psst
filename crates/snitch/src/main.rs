@@ -34,7 +34,10 @@ enum Command {
         summary: String,
         #[command(flatten)]
         draft: Draft,
-        #[arg(long, help = "The topic, under the script's name; none makes a note")]
+        #[arg(
+            long,
+            help = "The topic, under one the script's settings list; none makes a note"
+        )]
         key: Option<String>,
         #[arg(long, value_parser = duration, help = "When the next message on the key should come, like 25h")]
         due_in: Option<SignedDuration>,
@@ -46,7 +49,7 @@ enum Command {
         draft: Draft,
         #[arg(
             long,
-            help = "The topic, under the script's name: a newer question on it replaces this one"
+            help = "The topic, under one the script's settings list: a newer question on it replaces this one"
         )]
         key: String,
         #[arg(long, help = "File holding the form, or - for stdin")]

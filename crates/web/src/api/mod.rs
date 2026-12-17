@@ -204,5 +204,5 @@ pub fn records(records: &[Record]) -> anyhow::Result<Vec<RecordView>> {
 }
 
 pub fn what_it_does(acts: bool) -> &'static str {
-    if acts { "acts" } else { "only reads" }
+    if acts { "can act" } else { "only reads" }
 }
