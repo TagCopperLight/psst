@@ -29,7 +29,7 @@ A topic has one notification on a device, which a newer one replaces, and a ques
 People open the app because a notification arrived, to check that everything is fine, to find out what happened before something broke, or to manage devices and notifications:
 
 - **Home** shows only what needs someone: whether the web app reaches the server, the open questions, the problems no one has acknowledged, and keyless warnings or errors from the last 24 hours.
-- **Topics**: every topic grouped by source, with its latest message and a strip of its worst level over the last seven days, where an open question shows as a question, filtered by text, source, problems or acknowledged problems.
+- **Topics**: every topic grouped by source, with its latest message and a strip of its worst level over the last seven days, where an open question shows as a question, filtered by text, source, problems or acknowledged problems. Within a source, topics under the same parent key fold into one row with their count and worst level; it opens on demand, or by itself while one of them needs someone.
 - **Question**: a keyless question's items and choices, answered whole or dismissed. A question with a key is answered on its topic's page.
 - **Topic**: its latest message in full, the form while it is an open question, its due time, acknowledge or unacknowledge and forget, its rule, its worst level over the last thirty days, and its history.
 - **Timeline**: every message, newest first, with search and a filter by source and level; debug shows only when asked for. Consecutive identical messages from one topic on one day share a row; questions never do. Opening a message shows it in full beside the list.

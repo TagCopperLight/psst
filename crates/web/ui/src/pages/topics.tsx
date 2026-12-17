@@ -1,10 +1,13 @@
+import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
+
 import { useActivity, WEEK } from "../activity";
 import { query } from "../api";
 import { Search, SourcePicker } from "../filters";
 import { go, location, topicPath } from "../router";
 import { KeyText, tone } from "../rows";
 import { loaded, topicId, topicSources, topics } from "../state";
-import { isProblem, type TopicView, worstFirst } from "../types";
+import { isProblem, LEVELS, type TopicView, worstFirst } from "../types";
 import { BodyMark, Dot, Empty, Loading, PageHead, Seg, Strip, type Tone, When } from "../ui";
 
 const SHOWN = ["all", "problems", "acknowledged"] as const;
@@ -35,16 +38,49 @@ const keeps = (filter: Filter) => (topic: TopicView) => {
 const order = (a: TopicView, b: TopicView) =>
   Number(isProblem(b)) - Number(isProblem(a)) || (isProblem(a) ? worstFirst(a, b) : a.key.localeCompare(b.key));
 
+interface Group {
+  id: string;
+  parent: string;
+  members: TopicView[];
+}
+
+const TONES: Tone[] = [...LEVELS, "ask"];
+const worse = (a: Tone | null, b: Tone | null) => (b && (!a || TONES.indexOf(b) > TONES.indexOf(a)) ? b : a);
+
+const needsSomeone = (topic: TopicView) => (isProblem(topic) && !topic.acknowledged) || tone(topic.state) === "ask";
+
+const parentOf = (key: string) => key.split("/").slice(0, -1).join("/");
+
+function byParent(source: string, members: TopicView[]): Group[] {
+  const groups = new Map<string, TopicView[]>();
+  for (const topic of members) {
+    const parent = parentOf(topic.key) || topic.key;
+    groups.set(parent, [...(groups.get(parent) ?? []), topic]);
+  }
+  return [...groups.entries()]
+    .map(([parent, topics]) => ({ id: topicId(source, parent), parent, members: topics.sort(order) }))
+    .sort((a, b) => order(a.members[0], b.members[0]));
+}
+
 export function Topics() {
   const filter = read(location.value.search);
   const activity = useActivity(WEEK);
+  const [toggled, setToggled] = useState(new Set<string>());
   const set = (change: Partial<Filter>) => {
     const next = { ...filter, ...change };
     go(`/topics${query({ ...next, show: next.show === "all" ? undefined : next.show })}`, true);
   };
+  const toggle = (id: string) =>
+    setToggled((now) => {
+      const next = new Set(now);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const narrowed = filter.text !== "" || filter.show !== "all";
   const shown = [...topics.value.values()].filter(keeps(filter));
-  const groups = new Map<string, TopicView[]>();
-  for (const topic of shown) groups.set(topic.source, [...(groups.get(topic.source) ?? []), topic]);
+  const sources = new Map<string, TopicView[]>();
+  for (const topic of shown) sources.set(topic.source, [...(sources.get(topic.source) ?? []), topic]);
+  const bins = (topic: TopicView) => activity?.bins(topicId(topic.source, topic.key));
 
   return (
     <div class="page topics">
@@ -60,11 +96,11 @@ export function Topics() {
       />
       {!loaded.value ? (
         <Loading />
-      ) : groups.size === 0 ? (
+      ) : sources.size === 0 ? (
         <Empty>No topic matches</Empty>
       ) : (
         <>
-          {[...groups.entries()]
+          {[...sources.entries()]
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([source, members], index) => (
               <section class="group" key={source}>
@@ -72,9 +108,13 @@ export function Topics() {
                   <h2>{source}</h2>
                   {index === 0 && <span class="strip-caption">Last 7 days</span>}
                 </div>
-                {members.sort(order).map((topic) => (
-                  <TopicRow key={topicId(topic.source, topic.key)} topic={topic} bins={activity?.bins(topicId(topic.source, topic.key))} />
-                ))}
+                {byParent(source, members).map((group) =>
+                  group.members.length === 1 ? (
+                    <TopicRow key={group.id} topic={group.members[0]} name={<KeyText value={group.members[0].key} />} bins={bins(group.members[0])} />
+                  ) : (
+                    <GroupRows key={group.id} group={group} open={narrowed || group.members.some(needsSomeone) !== toggled.has(group.id)} toggle={() => toggle(group.id)} bins={bins} />
+                  ),
+                )}
               </section>
             ))}
         </>
@@ -83,21 +123,64 @@ export function Topics() {
   );
 }
 
-function TopicRow({ topic, bins }: { topic: TopicView; bins?: (Tone | null)[] }) {
+function summary(members: TopicView[]) {
+  const count = (test: (topic: TopicView) => boolean, one: string, many: string) => {
+    const found = members.filter(test).length;
+    return found === 0 ? null : `${found} ${found === 1 ? one : many}`;
+  };
+  const parts = [
+    count((topic) => tone(topic.state) === "ask", "question", "questions"),
+    count((topic) => isProblem(topic) && !topic.acknowledged, "problem", "problems"),
+    count((topic) => isProblem(topic) && topic.acknowledged, "acknowledged", "acknowledged"),
+  ].filter(Boolean);
+  return `${members.length} topics · ${parts.length ? parts.join(", ") : "all fine"}`;
+}
+
+function GroupRows({ group, open, toggle, bins }: { group: Group; open: boolean; toggle: () => unknown; bins: (topic: TopicView) => (Tone | null)[] | undefined }) {
+  const face = group.members.find(needsSomeone) ?? group.members[0];
+  const newest = group.members.reduce((a, b) => (b.state.message.time > a.state.message.time ? b : a));
+  const all = group.members.map(bins);
+  const merged = all.every(Boolean) ? all[0]!.map((_, index) => all.reduce<Tone | null>((worst, one) => worse(worst, one![index]), null)) : undefined;
+  return (
+    <>
+      <button type="button" class={`row topic-row topic-group ${open ? "open" : ""}`} aria-expanded={open} onClick={toggle}>
+        <Dot tone={tone(face.state)} hollow={face.acknowledged && isProblem(face)} />
+        <span class="name">
+          <span class="key">
+            <span class="chevron" aria-hidden="true" />
+            <KeyText value={group.parent} />
+          </span>
+          <span class="summary">{summary(group.members)}</span>
+        </span>
+        {merged ? <Strip bins={merged} /> : <span class="strip" />}
+        <span class="age">
+          <When time={newest.state.message.time} />
+        </span>
+      </button>
+      {open && (
+        <div class="group-members">
+          {group.members.map((topic) => (
+            <TopicRow key={topicId(topic.source, topic.key)} topic={topic} name={topic.key.split("/").at(-1)} bins={bins(topic)} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function TopicRow({ topic, name, bins }: { topic: TopicView; name: ComponentChildren; bins?: (Tone | null)[] }) {
   const message = topic.state.message;
   return (
-    <a class="row topic-row" href={topicPath(topic.source, topic.key)}>
+    <a class="row topic-row" href={topicPath(topic.source, topic.key)} title={`${topic.source} / ${topic.key}`}>
       <Dot tone={tone(topic.state)} hollow={topic.acknowledged && isProblem(topic)} />
-      <span class="key">
-        <KeyText value={topic.key} />
+      <span class="name">
+        <span class="key">{name}</span>
+        <span class="summary">{message.summary}</span>
+        <BodyMark body={message.body} />
       </span>
       {bins ? <Strip bins={bins} /> : <span class="strip" />}
       <span class="age">
         <When time={message.time} />
-      </span>
-      <span class="what">
-        <span class="summary">{message.summary}</span>
-        <BodyMark body={message.body} />
       </span>
     </a>
   );
