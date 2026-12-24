@@ -34,7 +34,7 @@ Every message, outcome, confirmation and view login is signed with Ed25519, and 
 
 ## Tests
 
-`./ci.sh` runs everything CI runs: the comment lint, the UI build and type check, fmt, clippy with `-D warnings`, the Rust tests, and the scripts' unittests. Run it before saying something works.
+`./ci.sh` runs everything CI runs: the comment lint, the UI build, type check and tests, fmt, clippy with `-D warnings`, the Rust tests, and the scripts' unittests. Run it before saying something works.
 
 ## Mock data
 

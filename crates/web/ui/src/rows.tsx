@@ -1,9 +1,8 @@
 import { Fragment } from "preact";
 import { useCallback, useState } from "preact/hooks";
 
-import { post } from "./api";
 import { answerPath, sourcePath, topicPath } from "./router";
-import { canAct, mark, questionId, questions, synced } from "./state";
+import { acknowledge, canAct, questionId, questions, synced } from "./state";
 import { isLoud, type RecordView, type TopicView } from "./types";
 import { BodyMark, Button, Check, clock, Dot, fullTime, MessageBody, parseTime, Sheet, type Tone, Undo } from "./ui";
 
@@ -30,18 +29,9 @@ export const toneName = (record: RecordView) => (tone(record) === "ask" ? "quest
 
 export function AckButton({ topic }: { topic: TopicView }) {
   if (!canAct.value) return null;
-  const [label, path, Icon] = topic.acknowledged ? ["Unacknowledge", "/api/unacknowledge", Undo] : ["Acknowledge", "/api/acknowledge", Check];
-  const toggle = async () => {
-    mark(topic, !topic.acknowledged);
-    try {
-      await post(path, { source: topic.source, key: topic.key });
-    } catch (error) {
-      mark(topic, topic.acknowledged);
-      throw error;
-    }
-  };
+  const [label, Icon] = topic.acknowledged ? ["Unacknowledge", Undo] : ["Acknowledge", Check];
   return (
-    <Button class="icon" aria-label={label} title={label} disabled={!synced.value} onClick={toggle}>
+    <Button class="icon" aria-label={label} title={label} disabled={!synced.value} onClick={() => acknowledge(topic)}>
       <Icon />
     </Button>
   );

@@ -1,8 +1,8 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 
 import { query } from "../api";
 import { Search, SourcePicker } from "../filters";
-import { useHistory } from "../history";
+import { useHistory, withLive } from "../history";
 import { LEVEL_NAMES } from "../rules";
 import { MessageList } from "../rows";
 import { go, location } from "../router";
@@ -24,15 +24,17 @@ const read = (search: string): Filter => {
 export function Timeline() {
   const filter = read(location.value.search);
   const { records, change, end } = useHistory({ text: filter.text, source: filter.source, level: filter.level });
+  const before = useRef(arrived.value);
 
   useEffect(() => {
     const record = arrived.value;
     const matches =
       record &&
+      record !== before.current &&
       !filter.text &&
       (!filter.source || filter.source === record.source) &&
       rank(record.message.level) >= rank(filter.level);
-    if (matches) change((shown) => (shown.some((one) => one.seq === record.seq) ? shown : [record, ...shown]));
+    if (matches) change((shown) => withLive(shown, record));
   }, [arrived.value]);
 
   useEffect(() => {

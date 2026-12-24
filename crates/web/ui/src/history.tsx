@@ -14,8 +14,10 @@ interface Kept {
   more: boolean;
 }
 type Page = { messages: RecordView[] };
+type Change = (records: RecordView[]) => RecordView[];
 
-const pages = signal(new Map<string, Kept>());
+export const pages = signal(new Map<string, Kept>());
+const reading = new Map<string, Change[]>();
 
 const keep = (path: string, change: (kept: Kept | undefined) => Kept | undefined) => {
   const next = change(pages.value.get(path));
@@ -29,6 +31,30 @@ function merge(kept: Kept | undefined, first: RecordView[]): Kept {
   return { records: [...first, ...kept.records.slice(joint + 1)], more: kept.more };
 }
 
+export function change(path: string, update: Change) {
+  reading.get(path)?.push(update);
+  keep(path, (kept) => kept && { ...kept, records: update(kept.records) });
+}
+
+export async function read(path: string, searching = false) {
+  const missed: Change[] = [];
+  const show = ({ messages }: Page) =>
+    keep(path, (kept) => {
+      const { records, more } = merge(kept, messages);
+      return { records: missed.reduce((shown, update) => update(shown), records), more };
+    });
+  reading.set(path, missed);
+  try {
+    if (searching) show(await get<Page>(path));
+    else if (pages.value.has(path)) show(await refresh<Page>(path));
+    else await follow<Page>(path, show);
+  } finally {
+    if (reading.get(path) === missed) reading.delete(path);
+  }
+}
+
+export const withLive = (shown: RecordView[], record: RecordView) => (shown.every((one) => one.seq < record.seq) ? [record, ...shown] : shown);
+
 export function useHistory(filter: Record<string, string>, latest?: number) {
   const path = `/api/history${query({ ...filter, limit: PAGE })}`;
   const page = pages.value.get(path);
@@ -37,9 +63,7 @@ export function useHistory(filter: Record<string, string>, latest?: number) {
   const asked = useRef<number>(undefined);
 
   const first = () => {
-    const show = ({ messages }: Page) => keep(path, (kept) => merge(kept, messages));
-    const reading = filter.text ? get<Page>(path).then(show) : pages.value.has(path) ? refresh<Page>(path).then(show) : follow<Page>(path, show);
-    reading.catch(fail);
+    read(path, Boolean(filter.text)).catch(fail);
   };
   const older = async (before: string) => {
     loading.current = true;
@@ -74,10 +98,9 @@ export function useHistory(filter: Record<string, string>, latest?: number) {
     };
   }, [page]);
 
-  const change = (update: (records: RecordView[]) => RecordView[]) => keep(path, (kept) => kept && { ...kept, records: update(kept.records) });
   return {
     records: page?.records ?? null,
-    change,
+    change: (update: Change) => change(path, update),
     end: page?.more && (
       <div ref={end}>
         <SkeletonRows count={2} />

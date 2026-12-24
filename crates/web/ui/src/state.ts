@@ -1,6 +1,6 @@
 import { computed, signal } from "@preact/signals";
 
-import { online, recall, refresh } from "./api";
+import { online, post, recall, refresh } from "./api";
 import { isProblem, type Me, type Outcome, rank, type RecordView, type TopicView, worstFirst } from "./types";
 import { parseTime } from "./ui";
 
@@ -70,11 +70,21 @@ export const forgetQuestion = (source: string, id: string) => {
   questions.value = edit(questions.value, (copy) => copy.delete(questionId(source, id)));
 };
 
-export const mark = ({ source, key, state }: TopicView, acknowledged: boolean) => {
+const mark = ({ source, key, state }: TopicView, acknowledged: boolean) => {
   const id = topicId(source, key);
   const now = topics.value.get(id);
   if (now?.state.seq === state.seq) topics.value = edit(topics.value, (copy) => copy.set(id, { ...now, acknowledged }));
 };
+
+export async function acknowledge(topic: TopicView) {
+  mark(topic, !topic.acknowledged);
+  try {
+    await post(topic.acknowledged ? "/api/unacknowledge" : "/api/acknowledge", { source: topic.source, key: topic.key });
+  } catch (error) {
+    mark(topic, topic.acknowledged);
+    throw error;
+  }
+}
 
 const replayed =
   <T>(handler: (data: T) => void) =>

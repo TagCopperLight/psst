@@ -96,6 +96,8 @@ export function query(params: Record<string, string | number | undefined>) {
   return text ? `?${text}` : "";
 }
 
+type Timer = ReturnType<typeof setTimeout>;
+
 interface Listener {
   handlers: Record<string, (data: never) => void>;
   opened: () => void;
@@ -106,9 +108,9 @@ interface Listener {
 export function listen({ handlers, opened, waking, closed }: Listener) {
   let source: EventSource | null = null;
   let heard = 0;
-  let lost: number | undefined;
-  let away: number | undefined;
-  let retry: number | undefined;
+  let lost: Timer | undefined;
+  let away: Timer | undefined;
+  let retry: Timer | undefined;
 
   const close = () => {
     source?.close();
