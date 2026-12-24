@@ -7,6 +7,7 @@ const SHELL = `psst-${built.version}`;
 const KEPT = "psst-data";
 const FILES = new Set(built.files);
 const LIVE = ["/api/", "/health"];
+const FINGERPRINTED = "/assets/";
 
 type Payload = { kind: "show"; tag: string; title: string; body: string; url: string } | { kind: "close"; tag: string };
 
@@ -15,8 +16,14 @@ self.addEventListener("activate", (event) => event.waitUntil(activate()));
 
 async function install() {
   const cache = await caches.open(SHELL);
-  await cache.addAll(built.files.map((file) => new Request(file, { cache: "no-cache" })));
+  await Promise.all(built.files.map((file) => keep(cache, file)));
   await self.skipWaiting();
+}
+
+async function keep(cache: Cache, file: string) {
+  if (!file.startsWith(FINGERPRINTED)) return cache.add(new Request(file, { cache: "no-cache" }));
+  const known = await caches.match(file);
+  return known ? cache.put(file, known) : cache.add(file);
 }
 
 async function activate() {
