@@ -14,7 +14,15 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
 
 [dev-dependencies]
+anyhow.workspace = true
+axum = "0.8.9"
+base64 = "0.23.1"
+clap.workspace = true
 futures-util.workspace = true
 jiff.workspace = true
+rusqlite = { workspace = true, features = ["uuid"] }
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { workspace = true, features = ["process", "signal"] }
 tokio-tungstenite.workspace = true
 uuid.workspace = true
