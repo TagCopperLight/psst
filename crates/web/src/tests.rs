@@ -7,7 +7,7 @@ use axum::{Router, body::Bytes, extract::State, routing::post};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::SignedDuration;
 use psst_e2e::{on_key, question_on};
-use psst_protocol::{Level, Message, Reply, Request};
+use psst_protocol::{Body, Level, Message, Reply, Request};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -15,12 +15,12 @@ use web_push_native::{Auth, decrypt, p256::SecretKey};
 use webauthn_rs::prelude::Url;
 
 use crate::{
-    api,
     app::App,
+    assets::Assets,
     notify::Notifier,
     push::Pusher,
     settings::Settings,
-    store::{Approval, Store},
+    store::{Approval, Device, Store},
     upstream::{Server, Upstream},
 };
 
@@ -131,13 +131,17 @@ async fn notifies_what_arrived_after_the_last_handled_message() {
     assert_eq!(asked["key"], "drift");
 }
 
-#[tokio::test]
-async fn native_pairing_bearer_auth_and_sliding_cookie() {
-    drop(rustls::crypto::ring::default_provider().install_default());
-    let server = psst_e2e::start().await;
+struct Web {
+    app: Arc<App>,
+    base: String,
+    _dir: tempfile::TempDir,
+}
+
+async fn web(server: &psst_e2e::TestServer) -> Web {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::copy(&server.cli_key, dir.path().join("web.key")).unwrap();
     let settings = Settings {
-        name: "web".into(),
+        name: "cli".into(),
         server: server.url.clone(),
         listen: "127.0.0.1:0".parse().unwrap(),
         origin: Url::parse("https://psst.test/").unwrap(),
@@ -146,10 +150,149 @@ async fn native_pairing_bearer_auth_and_sliding_cookie() {
     };
     let app = App::start(settings).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let router = api::router(app.clone());
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let router = crate::router(app.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let base = format!("http://{addr}");
+    Web {
+        app,
+        base,
+        _dir: dir,
+    }
+}
+
+impl Web {
+    fn session(&self) -> String {
+        let device = Device {
+            id: Uuid::now_v7(),
+            name: "phone".into(),
+            acts: true,
+        };
+        self.app.store().add_device(&device).unwrap();
+        self.app.store().open_session(device.id).unwrap()
+    }
+
+    async fn online(&self) {
+        let mut connected = self.app.upstream.connected();
+        connected.wait_for(|now| *now).await.unwrap();
+    }
+}
+
+fn with_body(summary: &str, media_type: &str, data: Vec<u8>) -> Message {
+    let mut message = Message::new(Level::Info, summary);
+    message.body = Some(Body {
+        media_type: media_type.into(),
+        data,
+    });
+    message
+}
+
+#[tokio::test]
+async fn lists_carry_short_texts_and_name_the_other_bodies() {
+    drop(rustls::crypto::ring::default_provider().install_default());
+    let server = psst_e2e::start().await;
+    let mut source = server.source().await;
+    let long = "a long line\n".repeat(1000);
+    for message in [
+        with_body("short", "text/plain", b"two words".to_vec()),
+        with_body("long", "text/plain", long.clone().into_bytes()),
+        with_body("image", "image/png", vec![1, 2, 3]),
+    ] {
+        source.send(&message).await.unwrap();
+    }
+    let web = web(&server).await;
+    web.online().await;
+    let session = web.session();
+    let http = reqwest::Client::new();
+    let get = async |path: String| {
+        let answer = http
+            .get(format!("{}{path}", web.base))
+            .bearer_auth(&session)
+            .send()
+            .await
+            .unwrap();
+        let (status, headers) = (answer.status(), answer.headers().clone());
+        let body = serde_json::from_str::<Value>(&answer.text().await.unwrap()).unwrap();
+        (status, headers, body)
+    };
+
+    let (_, _, listed) = get("/api/history".into()).await;
+    let found = |summary: &str| {
+        let messages = listed["messages"].as_array().unwrap();
+        let record = messages
+            .iter()
+            .find(|record| record["message"]["summary"] == summary)
+            .unwrap();
+        (record["seq"].clone(), record["message"]["body"].clone())
+    };
+    let short = found("short").1;
+    assert_eq!(short, json!({ "type": "text/plain", "text": "two words" }));
+
+    let (seq, body) = found("long");
+    assert!(body.get("text").is_none());
+    let digest = body["digest"].as_str().unwrap();
+    let (status, headers, whole) = get(format!("/api/bodies/{seq}/{digest}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(whole["text"], long);
+    let kept = headers["cache-control"].to_str().unwrap();
+    assert!(kept.contains("immutable"));
+    let (status, ..) = get(format!("/api/bodies/{seq}/another")).await;
+    assert_eq!(status, 404);
+
+    let (seq, body) = found("image");
+    let digest = body["digest"].as_str().unwrap();
+    let (_, _, whole) = get(format!("/api/bodies/{seq}/{digest}")).await;
+    assert_eq!(whole, json!({ "type": "image/png", "data": "AQID" }));
+}
+
+#[tokio::test]
+async fn answers_only_what_changed_and_compressed() {
+    drop(rustls::crypto::ring::default_provider().install_default());
+    let server = psst_e2e::start().await;
+    let mut source = server.source().await;
+    source.send(&on_key(Level::Info, "disk")).await.unwrap();
+    let web = web(&server).await;
+    web.online().await;
+    let session = web.session();
+    let http = reqwest::Client::new();
+    let get = |path: &str, tag: &str| {
+        http.get(format!("{}{path}", web.base))
+            .bearer_auth(&session)
+            .header("accept-encoding", "gzip")
+            .header("if-none-match", tag)
+            .send()
+    };
+
+    let first = get("/api/topics", "").await.unwrap();
+    assert_eq!(first.status(), 200);
+    assert_eq!(first.headers()["content-encoding"], "gzip");
+    let tag = first.headers()["etag"].to_str().unwrap().to_string();
+    let same = get("/api/topics", &tag).await.unwrap();
+    assert_eq!(same.status(), 304);
+    assert!(same.bytes().await.unwrap().is_empty());
+    source.send(&on_key(Level::Error, "disk")).await.unwrap();
+    let changed = get("/api/topics", &tag).await.unwrap();
+    assert_eq!(changed.status(), 200);
+
+    let page = get("/topics", "").await.unwrap();
+    assert_eq!(page.headers()["cache-control"], "private, no-cache");
+    let page = Assets::get("index.html").unwrap().data;
+    let page = String::from_utf8(page.into_owned()).unwrap();
+    let script = page.split("src=\"").nth(1).unwrap();
+    let script = script.split('"').next().unwrap();
+    let fingerprinted = get(script, "").await.unwrap();
+    assert_eq!(fingerprinted.status(), 200);
+    let kept = fingerprinted.headers()["cache-control"].to_str().unwrap();
+    assert!(kept.contains("immutable"));
+    let gone = get("/assets/app-from-another-build.js", "").await.unwrap();
+    assert_eq!(gone.status(), 404);
+}
+
+#[tokio::test]
+async fn native_pairing_bearer_auth_and_sliding_cookie() {
+    drop(rustls::crypto::ring::default_provider().install_default());
+    let server = psst_e2e::start().await;
+    let web = web(&server).await;
+    let (app, base) = (web.app, web.base);
     let http = reqwest::Client::new();
 
     let started = http

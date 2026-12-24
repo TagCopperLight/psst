@@ -8,7 +8,7 @@ use crate::cache::FOREVER;
 
 #[derive(RustEmbed)]
 #[folder = "ui/dist/"]
-struct Assets;
+pub struct Assets;
 
 const FINGERPRINTED: &str = "assets/";
 const POLICY: &str = "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'";

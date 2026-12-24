@@ -38,7 +38,7 @@ export function useHistory(filter: Record<string, string>, latest?: number) {
 
   const first = () => {
     const show = ({ messages }: Page) => keep(path, (kept) => merge(kept, messages));
-    const reading = pages.value.has(path) ? refresh<Page>(path).then(show) : follow<Page>(path, show);
+    const reading = filter.text ? get<Page>(path).then(show) : pages.value.has(path) ? refresh<Page>(path).then(show) : follow<Page>(path, show);
     reading.catch(fail);
   };
   const older = async (before: string) => {

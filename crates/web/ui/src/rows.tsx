@@ -60,7 +60,7 @@ export function KeyText({ value }: { value: string }) {
 
 export const KeyTitle = ({ value }: { value: string }) => (
   <>
-    {value.split(/(?<=\/)/).map((part) => (
+    {value.match(/[^/]*\/?/g)!.map((part) => (
       <>
         {part}
         <wbr />
