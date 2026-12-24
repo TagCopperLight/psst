@@ -17,12 +17,13 @@ class AcknowledgeReceiver : BroadcastReceiver() {
         val token = config.sessionToken ?: return
         if (!config.deviceActs) return
 
+        val shown = NotificationHelper.take(context, tag)
         val pendingResult = goAsync()
         executor.execute {
             try {
                 val result = PsstApi.acknowledgeTopic(baseUrl, token, source, key)
-                if (result.isSuccess) {
-                    NotificationHelper.dismiss(context, tag)
+                if (result.isFailure && shown != null) {
+                    NotificationHelper.putBack(context, tag, shown)
                 }
             } finally {
                 pendingResult.finish()

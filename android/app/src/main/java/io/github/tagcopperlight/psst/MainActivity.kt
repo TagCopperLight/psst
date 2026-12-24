@@ -14,6 +14,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -24,6 +25,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -52,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var retryButton: Button
     private lateinit var changeServerButton: Button
     private lateinit var loadingOverlay: FrameLayout
+    private lateinit var loadingSpinner: ProgressBar
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -62,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingPath: String? = null
     private var pendingNotificationCallbackId: Int? = null
     private var pendingAutoRegister = false
+    private var pageFailed = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -109,7 +113,7 @@ class MainActivity : AppCompatActivity() {
         val path = extractTargetPath(intent) ?: return
         val baseUrl = config.serverUrl ?: return
         if (webView.visibility == View.VISIBLE) {
-            webView.loadUrl(buildTargetUrl(baseUrl, path))
+            showPath(baseUrl, path)
         } else {
             pendingPath = path
         }
@@ -138,15 +142,18 @@ class MainActivity : AppCompatActivity() {
         retryButton = findViewById(R.id.retryButton)
         changeServerButton = findViewById(R.id.changeServerButton)
         loadingOverlay = findViewById(R.id.loadingOverlay)
+        loadingSpinner = findViewById(R.id.loadingSpinner)
     }
 
     private fun applyWindowInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
             val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime(),
             )
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+            WindowInsetsCompat.CONSUMED
         }
     }
 
@@ -184,8 +191,19 @@ class MainActivity : AppCompatActivity() {
                 error: WebResourceError,
             ) {
                 if (request.isForMainFrame) {
+                    pageFailed = true
                     showError(error.description?.toString() ?: getString(R.string.error_unreachable))
                 }
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (!pageFailed) loadingOverlay.visibility = View.GONE
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                rootContainer.removeView(view)
+                recreate()
+                return true
             }
         }
     }
@@ -222,8 +240,7 @@ class MainActivity : AppCompatActivity() {
                     if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
                         webView.goBack()
                     } else {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
+                        moveTaskToBack(true)
                     }
                 }
             },
@@ -238,26 +255,30 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        showLoading()
+        openWebApp(url)
+        checkSession(url, session)
+    }
+
+    private fun checkSession(url: String, session: String) {
         executor.execute {
             val state = PsstApi.checkSession(url, session)
             mainHandler.post {
-                if (isDestroyed) return@post
+                if (isDestroyed || config.sessionToken != session) return@post
                 when (state) {
                     is PsstApi.SessionState.Valid -> {
                         config.deviceActs = state.acts
                         if (state.vapid.isNotBlank()) {
                             config.vapidKey = state.vapid
                         }
-                        openWebApp(url)
                     }
                     is PsstApi.SessionState.Invalid -> {
                         PushRegistration.disable(this) {}
                         config.clearSession()
                         clearWebCookies()
+                        webView.loadUrl("about:blank")
                         showSetup(getString(R.string.error_session_revoked))
                     }
-                    is PsstApi.SessionState.Error -> showError(state.message)
+                    is PsstApi.SessionState.Error -> {}
                 }
             }
         }
@@ -374,14 +395,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun openWebApp(baseUrl: String) {
         injectWebCookies(baseUrl)
-        loadingOverlay.visibility = View.GONE
-        setupContainer.visibility = View.GONE
-        errorOverlay.visibility = View.GONE
-        webView.visibility = View.VISIBLE
-
+        showLoading()
+        pageFailed = false
         val target = buildTargetUrl(baseUrl, pendingPath)
         pendingPath = null
         webView.loadUrl(target)
+    }
+
+    private fun showPath(baseUrl: String, path: String) {
+        val script = "window.__psstOpen ? (window.__psstOpen(${JSONObject.quote(path)}), true) : false"
+        webView.evaluateJavascript(script) { opened ->
+            if (opened != "true" && !isDestroyed) webView.loadUrl(buildTargetUrl(baseUrl, path))
+        }
     }
 
     private fun injectWebCookies(baseUrl: String) {
@@ -436,6 +461,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun endSession() {
+            mainHandler.post {
+                val url = config.serverUrl ?: return@post
+                val session = config.sessionToken ?: return@post
+                if (!isDestroyed) checkSession(url, session)
+            }
+        }
+
+        @JavascriptInterface
         fun disableNotifications(callbackId: Int) {
             mainHandler.post {
                 if (isDestroyed) return@post
@@ -448,9 +482,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showLoading() {
         loadingOverlay.visibility = View.VISIBLE
+        loadingSpinner.alpha = 0f
+        loadingSpinner.animate().alpha(1f).setStartDelay(SPINNER_DELAY_MS)
         setupContainer.visibility = View.GONE
         errorOverlay.visibility = View.GONE
-        webView.visibility = View.GONE
+        webView.visibility = View.VISIBLE
     }
 
     private fun showSetup(errorMessage: String?) {
@@ -474,7 +510,7 @@ class MainActivity : AppCompatActivity() {
     private fun showCodeCard(code: String) {
         urlForm.visibility = View.GONE
         codeCard.visibility = View.VISIBLE
-        codeText.text = code
+        codeText.text = code.chunked(CODE_HALF).joinToString(" ")
         hideSetupError()
     }
 
@@ -525,5 +561,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PATH = "path"
         private const val POLL_INTERVAL_MS = 2_000L
+        private const val SPINNER_DELAY_MS = 400L
+        private const val CODE_HALF = 4
     }
 }
