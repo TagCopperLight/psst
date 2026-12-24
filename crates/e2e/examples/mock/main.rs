@@ -27,8 +27,9 @@ use sha2::{Digest, Sha256};
 use tokio::{
     net::TcpListener,
     process::{Child, Command},
+    runtime::Runtime,
+    signal::unix::{SignalKind, signal},
     sync::Mutex,
-    task::JoinHandle,
 };
 use uuid::Uuid;
 
@@ -64,7 +65,7 @@ struct World {
     keys: HashMap<&'static str, PrivateKey>,
     view: PrivateKey,
     server_key: PublicKey,
-    server: Mutex<Option<JoinHandle<()>>>,
+    server: Mutex<Option<Server>>,
     _serving: Child,
 }
 
@@ -109,6 +110,7 @@ async fn main() -> Result<()> {
         full,
         quiet,
     });
+    let mut terminated = signal(SignalKind::terminate())?;
     let router = Router::new()
         .route("/", get(index))
         .route("/as/{who}", get(become_device))
@@ -121,12 +123,16 @@ async fn main() -> Result<()> {
     tokio::select! {
         served = axum::serve(listener, router) => served?,
         stopped = tokio::signal::ctrl_c() => stopped?,
+        _ = terminated.recv() => {}
     }
     Ok(())
 }
 
 impl World {
     async fn start(dir: PathBuf, web: &Path, port: u16) -> Result<Self> {
+        TcpListener::bind(("127.0.0.1", port))
+            .await
+            .with_context(|| format!("port {port} is taken"))?;
         let web_data = dir.join("web");
         std::fs::create_dir_all(dir.join("server"))?;
         std::fs::create_dir_all(&web_data)?;
@@ -161,7 +167,7 @@ impl World {
                 "name = \"web\"\nserver = \"ws://127.0.0.1:{server_port}\"\nlisten = \"127.0.0.1:{port}\"\norigin = \"http://localhost:{port}\"\ndata = {web_data:?}\n"
             ),
         )?;
-        let server = serve(&dir, server_port).await?;
+        let server = Server::start(&dir, server_port).await?;
         let serving = Command::new(web)
             .arg("--settings")
             .arg(dir.join("web.toml"))
@@ -291,14 +297,36 @@ async fn free_port() -> Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0").await?.local_addr()?.port())
 }
 
-async fn serve(dir: &Path, port: u16) -> Result<JoinHandle<()>> {
-    let settings = psst_server::Settings::read(&dir.join("server.toml"))?;
-    let listener = TcpListener::bind(("127.0.0.1", port)).await?;
-    Ok(tokio::spawn(async move {
-        if let Err(error) = psst_server::serve(settings, listener).await {
-            eprintln!("the server stopped: {error:#}");
+struct Server(Option<Runtime>);
+
+impl Server {
+    async fn start(dir: &Path, port: u16) -> Result<Self> {
+        let settings = psst_server::Settings::read(&dir.join("server.toml"))?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        runtime
+            .spawn(async move {
+                let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+                tokio::spawn(async move {
+                    if let Err(error) = psst_server::serve(settings, listener).await {
+                        eprintln!("the server stopped: {error:#}");
+                    }
+                });
+                anyhow::Ok(())
+            })
+            .await??;
+        Ok(Self(Some(runtime)))
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
         }
-    }))
+    }
 }
 
 struct Failure(anyhow::Error);
@@ -403,12 +431,10 @@ async fn switch(
     extract::Path(state): extract::Path<String>,
 ) -> Result<Redirect, Failure> {
     let mut server = mock.full.server.lock().await;
-    if let Some(running) = server.take() {
-        running.abort();
-        drop(running.await);
-    }
+    *server = None;
+    tokio::time::sleep(Duration::from_millis(200)).await;
     if state == "up" {
-        *server = Some(serve(&mock.full.dir, mock.full.server_port).await?);
+        *server = Some(Server::start(&mock.full.dir, mock.full.server_port).await?);
     }
     Ok(home(&mock))
 }
