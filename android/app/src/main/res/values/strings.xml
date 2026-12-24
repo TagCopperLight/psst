@@ -12,6 +12,7 @@
     <string name="change_server">Change server</string>
     <string name="error_invalid_url">Enter a valid http:// or https:// address.</string>
     <string name="error_unreachable">Could not reach server.</string>
+    <string name="error_http">The server answered with error %1$d.</string>
     <string name="error_pairing_expired">Code expired. Try connecting again.</string>
     <string name="error_session_revoked">This device was logged out. Connect again.</string>
     <string name="action_acknowledge">Acknowledge</string>

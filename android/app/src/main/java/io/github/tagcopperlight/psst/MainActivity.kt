@@ -18,6 +18,7 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -191,8 +192,17 @@ class MainActivity : AppCompatActivity() {
                 error: WebResourceError,
             ) {
                 if (request.isForMainFrame) {
-                    pageFailed = true
-                    showError(error.description?.toString() ?: getString(R.string.error_unreachable))
+                    failPage(error.description?.toString() ?: getString(R.string.error_unreachable))
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                response: WebResourceResponse,
+            ) {
+                if (request.isForMainFrame) {
+                    failPage(getString(R.string.error_http, response.statusCode))
                 }
             }
 
@@ -521,6 +531,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideSetupError() {
         setupError.visibility = View.GONE
+    }
+
+    private fun failPage(detail: String) {
+        pageFailed = true
+        showError(detail)
     }
 
     private fun showError(detail: String) {
