@@ -5,7 +5,9 @@ export type Rule = (typeof RULES)[number];
 
 export interface Body {
   type: string;
-  data: string;
+  text?: string;
+  data?: string;
+  digest?: string;
 }
 
 export interface Item {

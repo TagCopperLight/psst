@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import { get, query } from "./api";
+import { follow, query } from "./api";
 import { tone } from "./rows";
 import { topicId, topics } from "./state";
 import type { ActivityView, Level } from "./types";
@@ -18,9 +18,10 @@ type Activity = { bins: (id: string) => (Tone | null)[] };
 
 const DAY = 24 * 60 * 60 * 1000;
 
-async function load(span: Span): Promise<Activity> {
+type Listed = { topics: ActivityView[] };
+
+function activityOf(span: Span, { topics: found }: Listed): Activity {
   const until = Date.now();
-  const { topics: found } = await get<{ topics: ActivityView[] }>(`/api/activity${query({ days: span.days, bins: span.bins })}`);
   const byId = new Map(found.map((topic) => [topicId(topic.source, topic.key), topic.bins]));
   const none = Array<Level | null>(span.bins).fill(null);
   const since = until - span.days * DAY;
@@ -43,8 +44,8 @@ export function useActivity(span: Span) {
     if (pending.current !== undefined) return;
     pending.current = setTimeout(() => {
       pending.current = undefined;
-      load(span).then(setActivity, fail);
-    }, activity ? 1000 : 0);
+      follow<Listed>(`/api/activity${query({ days: span.days, bins: span.bins })}`, (found) => setActivity(activityOf(span, found))).catch(fail);
+    }, activity ? 5000 : 0);
   }, [changed]);
   useEffect(() => () => clearTimeout(pending.current), []);
   return activity;

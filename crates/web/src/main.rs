@@ -1,6 +1,7 @@
 mod api;
 mod app;
 mod assets;
+mod cache;
 mod notify;
 mod push;
 mod settings;
@@ -10,10 +11,12 @@ mod upstream;
 #[cfg(test)]
 mod tests;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Result, bail};
+use axum::{Router, middleware};
 use clap::{Parser, Subcommand};
+use tower_http::compression::CompressionLayer;
 
 use crate::{
     app::{App, open_store},
@@ -63,9 +66,15 @@ async fn serve(settings: Settings) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(settings.listen).await?;
     let app = App::start(settings)?;
     eprintln!("psst-web listening on {}", listener.local_addr()?);
-    let router = api::router(app).fallback(assets::serve);
-    axum::serve(listener, router).await?;
+    axum::serve(listener, router(app)).await?;
     Ok(())
+}
+
+fn router(app: Arc<App>) -> Router {
+    api::router(app)
+        .fallback(assets::serve)
+        .layer(middleware::from_fn(cache::revalidate))
+        .layer(CompressionLayer::new())
 }
 
 fn approve(settings: &Settings, code: &str, name: Option<String>) -> Result<()> {

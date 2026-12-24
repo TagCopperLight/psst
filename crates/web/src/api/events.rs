@@ -1,4 +1,4 @@
-use std::{convert::Infallible, sync::Arc};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use axum::{
     extract::State,
@@ -15,6 +15,8 @@ use uuid::Uuid;
 
 use super::{ApiResult, RecordView, Session, TopicView};
 use crate::app::App;
+
+const PING: Duration = Duration::from_secs(20);
 
 pub async fn stream(
     State(app): State<Arc<App>>,
@@ -38,7 +40,10 @@ pub async fn stream(
         Some((Ok(sent), feeds))
     });
     let all = stream::once(async { Ok(first) }).chain(live);
-    Ok(Sse::new(all).keep_alive(KeepAlive::default()))
+    let ping = KeepAlive::new()
+        .interval(PING)
+        .event(Sent::default().event("ping").data("{}"));
+    Ok(Sse::new(all).keep_alive(ping))
 }
 
 fn view(event: &Event) -> anyhow::Result<Sent> {

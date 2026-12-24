@@ -35,7 +35,7 @@ People open the app because a notification arrived, to check that everything is 
 - **Timeline**: every message, newest first, with search and a filter by source and level; debug shows only when asked for. Consecutive identical messages from one topic on one day share a row; questions never do. Opening a message shows it in full beside the list.
 - **Settings**: the devices, the lowest level that notifies, every source and topic rule, and this device's notifications.
 
-A device that only reads sees the same pages without the actions, and changes only its own notifications. A device without a connection still opens the pages it last loaded, marked as not connected, without the actions.
+A device that only reads sees the same pages without the actions, and changes only its own notifications. A page opens at once with what the device last loaded, then updates from the web app, and acknowledging waits for that update. A device without a connection still opens the pages it last loaded, marked as not connected, without the actions. Losing its session erases what the device kept.
 
 ### Settings and data
 

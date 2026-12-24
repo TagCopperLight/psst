@@ -1,5 +1,5 @@
+import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
 
 import { useActivity, WEEK } from "../activity";
 import { query } from "../api";
@@ -8,7 +8,7 @@ import { go, location, topicPath } from "../router";
 import { KeyText, tone } from "../rows";
 import { loaded, topicId, topicSources, topics } from "../state";
 import { isProblem, LEVELS, type TopicView, worstFirst } from "../types";
-import { BodyMark, Dot, Empty, Loading, PageHead, Seg, Strip, type Tone, When } from "../ui";
+import { BodyMark, Dot, Empty, Loading, PageHead, Seg, SkeletonRows, Strip, type Tone, When } from "../ui";
 
 const SHOWN = ["all", "problems", "acknowledged"] as const;
 type Shown = (typeof SHOWN)[number];
@@ -62,20 +62,20 @@ function byParent(source: string, members: TopicView[]): Group[] {
     .sort((a, b) => order(a.members[0], b.members[0]));
 }
 
+const toggled = signal(new Set<string>());
+
 export function Topics() {
   const filter = read(location.value.search);
   const activity = useActivity(WEEK);
-  const [toggled, setToggled] = useState(new Set<string>());
   const set = (change: Partial<Filter>) => {
     const next = { ...filter, ...change };
     go(`/topics${query({ ...next, show: next.show === "all" ? undefined : next.show })}`, true);
   };
-  const toggle = (id: string) =>
-    setToggled((now) => {
-      const next = new Set(now);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  const toggle = (id: string) => {
+    const next = new Set(toggled.value);
+    if (!next.delete(id)) next.add(id);
+    toggled.value = next;
+  };
   const narrowed = filter.text !== "" || filter.show !== "all";
   const shown = [...topics.value.values()].filter(keeps(filter));
   const sources = new Map<string, TopicView[]>();
@@ -95,7 +95,9 @@ export function Topics() {
         reset={() => set({ source: "", show: "all" })}
       />
       {!loaded.value ? (
-        <Loading />
+        <Loading>
+          <SkeletonRows count={8} />
+        </Loading>
       ) : sources.size === 0 ? (
         <Empty>No topic matches</Empty>
       ) : (
@@ -112,7 +114,7 @@ export function Topics() {
                   group.members.length === 1 ? (
                     <TopicRow key={group.id} topic={group.members[0]} name={<KeyText value={group.members[0].key} />} bins={bins(group.members[0])} />
                   ) : (
-                    <GroupRows key={group.id} group={group} open={narrowed || group.members.some(needsSomeone) !== toggled.has(group.id)} toggle={() => toggle(group.id)} bins={bins} />
+                    <GroupRows key={group.id} group={group} open={narrowed || group.members.some(needsSomeone) !== toggled.value.has(group.id)} toggle={() => toggle(group.id)} bins={bins} />
                   ),
                 )}
               </section>

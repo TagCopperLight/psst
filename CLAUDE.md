@@ -34,7 +34,11 @@ Every message, outcome, confirmation and view login is signed with Ed25519, and 
 
 ## Tests
 
-`./ci.sh` runs everything CI runs: the comment lint, the UI build and type check, fmt, clippy with `-D warnings`, the Rust tests, and the scripts' unittests. Run it before saying something works.
+`./ci.sh` runs everything CI runs: the comment lint, the UI build, type check and tests, fmt, clippy with `-D warnings`, the Rust tests, and the scripts' unittests. Run it before saying something works.
+
+## Mock data
+
+`cargo build -p psst-web && cargo run -p psst-e2e --example mock` serves the web app over made-up data that covers its states: long names, every kind of body, questions, a quiet home, a device that only reads. The page it prints lists them, sends live messages and stops the server. Use it to check a change to the UI, and add a state there when you add one to the app.
 
 ## Releases
 

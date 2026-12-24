@@ -14,7 +14,7 @@ The Android app that hosts the web app without browser chrome and delivers nativ
 
 ### Shell and WebView
 
-The app is a thin native Kotlin shell hosting a full-screen WebView pointed at the user's `psst-web` address. It handles Android back-gesture navigation, opens external links in the system browser, and deep-links straight to the right topic or question when opened from a notification.
+The app is a thin native Kotlin shell hosting a full-screen WebView pointed at the user's `psst-web` address. It opens at once with what it last showed, even without a connection. It handles Android back-gesture navigation, which first closes an open panel, opens external links in the system browser, and deep-links straight to the right topic or question when opened from a notification.
 
 ### Enrollment and authentication
 
@@ -28,7 +28,7 @@ When a push arrives, the app renders a native Android notification:
 
 - **Channels**: separate Android notification channels by kind and level (`Question`, `Error`, `Warn`, `Info`) so sound, vibration, heads-up display, and Do Not Disturb bypass can be configured per severity.
 - **Grouping and replacement**: one notification per topic, replaced by newer updates, and one per keyless question.
-- **Actions**: topic notifications include an inline **Acknowledge** action when the device is allowed to act, sent directly to `psst-web`.
+- **Actions**: topic notifications include an inline **Acknowledge** action when the device is allowed to act, sent directly to `psst-web`. The notification goes away at once, and comes back if the acknowledgement couldn't be sent.
 - **Dismissal**: a silent dismissal push clears the notification once a question ends or a topic is acknowledged, forgotten, or back below the level that notifies.
 
 ### Widgets (planned)

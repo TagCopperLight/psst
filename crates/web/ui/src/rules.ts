@@ -1,7 +1,7 @@
-import { get, put } from "./api";
+import { put } from "./api";
 import { LEVELS, type Level, type Rule, type Rules } from "./types";
 
-export const loadRules = () => get<Rules>("/api/rules");
+export const RULES_PATH = "/api/rules";
 
 export const saveRules = (rules: Rules) => put("/api/rules", { rules });
 

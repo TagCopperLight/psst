@@ -2,8 +2,8 @@ import { useCallback, useState } from "preact/hooks";
 
 import { AckButton, likeness, MessagePanel, tone, Where } from "../rows";
 import { answerPath, topicPath } from "../router";
-import { alerts, cut, loaded, questionId, questions, topics } from "../state";
-import { isProblem, type RecordView, type TopicView, worstFirst } from "../types";
+import { alerts, cut, loaded, problems, questions } from "../state";
+import type { RecordView } from "../types";
 import { BodyMark, Card, Loading, now, parseTime, Section, SkeletonCards, When } from "../ui";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -39,8 +39,7 @@ export function Home() {
       </div>
     );
   }
-  const asking = (topic: TopicView) => questions.value.has(questionId(topic.source, topic.state.message.id));
-  const fresh = [...topics.value.values()].filter((topic) => !asking(topic) && isProblem(topic) && !topic.acknowledged).sort(worstFirst);
+  const fresh = problems.value;
   const asked = [...questions.value.values()];
   const since = now.value - DAY;
   const recent = groupAlerts(alerts.value.filter((record) => parseTime(record.message.time) >= since));

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import { del, get, post } from "../api";
+import { del, follow, get, post } from "../api";
 import { subscribed, supported, turnOff, turnOn } from "../notifications";
 import { confirm } from "../passkey";
-import { loadRules, RULE_OR_DEFAULT_OPTIONS, ruleLabel, saveRules, withTopicRule } from "../rules";
+import { RULES_PATH, RULE_OR_DEFAULT_OPTIONS, ruleLabel, saveRules, withTopicRule } from "../rules";
 import { Where } from "../rows";
 import { canAct, sources } from "../state";
 import { LEVELS, type DeviceRow, type Level, type Rule, type Rules } from "../types";
@@ -13,7 +13,7 @@ const access = (acts: boolean) => (acts ? "Reads and acts" : "Only reads");
 
 export function Settings() {
   const [listed, setListed] = useState<Listed | null>(null);
-  const reload = () => get<Listed>("/api/devices").then(setListed, fail);
+  const reload = () => follow<Listed>("/api/devices", setListed).catch(fail);
   useEffect(() => {
     reload();
   }, []);
@@ -200,17 +200,19 @@ function Notifications() {
   const [saved, setSaved] = useState<Rules | null>(null);
   const [draft, setDraft] = useState<Rules | null>(null);
   const [editing, setEditing] = useState<{ source: string; key: string } | null>(null);
+  const edited = useRef(false);
   const reload = () =>
-    loadRules().then((rules) => {
+    follow<Rules>(RULES_PATH, (rules) => {
       setSaved(rules);
-      setDraft(structuredClone(rules));
-    }, fail);
+      setDraft((old) => (old && edited.current ? old : structuredClone(rules)));
+    }).catch(fail);
   useEffect(() => {
     reload();
   }, []);
   if (!saved || !draft) return <Loading />;
   const acts = canAct.value;
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
+  edited.current = dirty;
   const names = [...new Set([...sources.value, ...Object.keys(saved.sources)])].sort();
   const change = (edit: (next: Rules) => void) => {
     const next = structuredClone(draft);

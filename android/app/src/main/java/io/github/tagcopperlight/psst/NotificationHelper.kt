@@ -1,5 +1,6 @@
 package io.github.tagcopperlight.psst
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -115,14 +116,24 @@ object NotificationHelper {
             builder.addAction(0, context.getString(R.string.action_acknowledge), ackPending)
         }
 
-        try {
-            manager.notify(tag, NOTIFICATION_ID, builder.build())
-        } catch (_: SecurityException) {
-        }
+        post(manager, tag, builder.build())
     }
 
-    fun dismiss(context: Context, tag: String) {
-        NotificationManagerCompat.from(context).cancel(tag, NOTIFICATION_ID)
+    fun take(context: Context, tag: String): Notification? {
+        val manager = NotificationManagerCompat.from(context)
+        val shown = manager.activeNotifications.find { it.tag == tag }?.notification
+        manager.cancel(tag, NOTIFICATION_ID)
+        return shown
+    }
+
+    fun putBack(context: Context, tag: String, notification: Notification) =
+        post(NotificationManagerCompat.from(context), tag, notification)
+
+    private fun post(manager: NotificationManagerCompat, tag: String, notification: Notification) {
+        try {
+            manager.notify(tag, NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+        }
     }
 
     private fun channelFor(category: String, title: String): String {

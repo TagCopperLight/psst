@@ -46,7 +46,7 @@ export function Question({ source, id }: { source: string; id: string }) {
           </Fact>
         )}
       </dl>
-      <MessageBody message={message} />
+      <MessageBody record={record} />
       <AnswerForm record={record} done={(how) => setEnded({ summary: message.summary, how })} />
     </div>
   );

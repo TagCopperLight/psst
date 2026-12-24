@@ -1,19 +1,26 @@
 import { del, put } from "./api";
 import { bytes } from "./passkey";
+import { go } from "./router";
 import { me } from "./state";
 
 interface PsstAndroidBridge {
   isNotificationsEnabled(): boolean;
   enableNotifications(callbackId: number): void;
   disableNotifications(callbackId: number): void;
+  endSession?(): void;
 }
 
 declare global {
   interface Window {
     psstAndroid?: PsstAndroidBridge;
+    __psstOpen?: (href: string) => void;
     __psstAndroidCallback?: (id: number, ok: boolean, error?: string) => void;
   }
 }
+
+if (window.psstAndroid) window.__psstOpen = go;
+
+export const endSession = () => window.psstAndroid?.endSession?.();
 
 let nextCallbackId = 1;
 const pending = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();

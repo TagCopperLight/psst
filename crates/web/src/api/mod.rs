@@ -13,9 +13,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
-use psst_protocol::{Message, Record, Reply, Request, Topic};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use psst_protocol::{Body, Message, Record, Reply, Request, Topic};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use webauthn_rs::prelude::PublicKeyCredential;
 
 use crate::{app::App, store::Device};
@@ -23,6 +25,7 @@ use crate::{app::App, store::Device};
 pub const SESSION: &str = "psst_session";
 pub const DEVICE: &str = "psst_device";
 pub const PAIRING: &str = "psst_pairing";
+const LONGEST_INLINE: usize = 2048;
 const TEN_YEARS: i64 = 10 * 365 * 24 * 3600;
 
 async fn health(axum::extract::State(app): axum::extract::State<Arc<App>>) -> (StatusCode, String) {
@@ -57,6 +60,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/questions", get(pages::questions))
         .route("/api/history", get(pages::history))
         .route("/api/activity", get(pages::activity))
+        .route("/api/bodies/{seq}/{digest}", get(pages::body))
         .route("/api/acknowledge", post(pages::acknowledge))
         .route("/api/unacknowledge", post(pages::unacknowledge))
         .route("/api/forget", post(pages::forget))
@@ -170,11 +174,73 @@ pub struct Credential<T = PublicKeyCredential> {
 }
 
 #[derive(Serialize)]
+pub struct BodyView {
+    #[serde(rename = "type")]
+    media_type: String,
+    #[serde(flatten)]
+    content: Content,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Content {
+    Text(String),
+    Data(String),
+    Digest(String),
+}
+
+impl BodyView {
+    fn whole(body: Body) -> Self {
+        let content = if body.media_type.starts_with("text/") {
+            Content::Text(String::from_utf8_lossy(&body.data).into_owned())
+        } else {
+            Content::Data(STANDARD.encode(&body.data))
+        };
+        Self {
+            media_type: body.media_type,
+            content,
+        }
+    }
+
+    fn listed(body: Body) -> Self {
+        if body.media_type.starts_with("text/") && body.data.len() <= LONGEST_INLINE {
+            return Self::whole(body);
+        }
+        Self {
+            content: Content::Digest(digest(&body.data)),
+            media_type: body.media_type,
+        }
+    }
+}
+
+pub fn digest(data: &[u8]) -> String {
+    Sha256::digest(data)[..12]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[derive(Serialize)]
+struct MessageView {
+    #[serde(flatten)]
+    message: Message,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body: Option<BodyView>,
+}
+
+impl From<Message> for MessageView {
+    fn from(mut message: Message) -> Self {
+        let body = message.body.take().map(BodyView::listed);
+        Self { message, body }
+    }
+}
+
+#[derive(Serialize)]
 pub struct RecordView {
     seq: i64,
     source: String,
     signer: String,
-    message: Message,
+    message: MessageView,
 }
 
 impl TryFrom<&Record> for RecordView {
@@ -185,7 +251,7 @@ impl TryFrom<&Record> for RecordView {
             seq: record.seq,
             source: record.source.clone(),
             signer: record.signer.clone(),
-            message: record.message()?,
+            message: record.message()?.into(),
         })
     }
 }
