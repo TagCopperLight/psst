@@ -1,7 +1,7 @@
 import { computed, signal } from "@preact/signals";
 
-import { get } from "./api";
-import { type Me, type Outcome, rank, type RecordView, type TopicView } from "./types";
+import { online, recall, refresh } from "./api";
+import { isProblem, type Me, type Outcome, rank, type RecordView, type TopicView, worstFirst } from "./types";
 import { parseTime } from "./ui";
 
 const ALERT_WINDOW = 24 * 60 * 60 * 1000;
@@ -10,11 +10,12 @@ const isAlert = (record: RecordView, since: number) =>
 
 export const me = signal<Me | null>(null);
 export const connected = signal(false);
-export const online = signal(navigator.onLine);
 export const topics = signal(new Map<string, TopicView>());
 export const questions = signal(new Map<string, RecordView>());
 export const alerts = signal<RecordView[]>([]);
 export const loaded = signal(false);
+export const synced = signal(false);
+export const opened = signal(0);
 export const arrived = signal<RecordView | null>(null);
 export const forgotten = signal<{ source: string; key: string } | null>(null);
 export const cut = computed(() => (!online.value ? "Offline" : connected.value ? null : "Can't reach the server"));
@@ -23,12 +24,35 @@ export const canAct = computed(() => Boolean(me.value?.device.acts) && !cut.valu
 export const topicId = (source: string, key: string) => `${source}\u0000${key}`;
 export const questionId = (source: string, id: string) => `${source}\u0000${id}`;
 
-export async function load() {
-  const [listed, asked, warned] = await Promise.all([
-    get<{ topics: TopicView[] }>("/api/topics"),
-    get<{ messages: RecordView[] }>("/api/questions"),
-    get<{ messages: RecordView[] }>("/api/history?level=warn&limit=50"),
-  ]);
+type Listed = { topics: TopicView[] };
+type Records = { messages: RecordView[] };
+const TOPICS = "/api/topics";
+const QUESTIONS = "/api/questions";
+const WARNED = "/api/history?level=warn&limit=50";
+
+let running: Promise<void> | null = null;
+let missed: (() => void)[] = [];
+
+export function load() {
+  running ??= read().finally(() => (running = null));
+  return running;
+}
+
+export const resync = () => (running ?? Promise.resolve()).catch(() => undefined).then(load);
+
+async function read() {
+  missed = [];
+  show(await Promise.all([refresh<Listed>(TOPICS), refresh<Records>(QUESTIONS), refresh<Records>(WARNED)]));
+  synced.value = true;
+  for (const replay of missed) replay();
+}
+
+export async function recallState() {
+  const [listed, asked, warned] = await Promise.all([recall<Listed>(TOPICS), recall<Records>(QUESTIONS), recall<Records>(WARNED)]);
+  if (listed && asked && warned && !loaded.value) show([listed, asked, warned]);
+}
+
+function show([listed, asked, warned]: [Listed, Records, Records]) {
   const since = Date.now() - ALERT_WINDOW;
   topics.value = new Map(listed.topics.map((topic) => [topicId(topic.source, topic.key), topic]));
   questions.value = new Map(asked.messages.map((record) => [questionId(record.source, record.message.id), record]));
@@ -46,18 +70,31 @@ export const forgetQuestion = (source: string, id: string) => {
   questions.value = edit(questions.value, (copy) => copy.delete(questionId(source, id)));
 };
 
+export const mark = ({ source, key, state }: TopicView, acknowledged: boolean) => {
+  const id = topicId(source, key);
+  const now = topics.value.get(id);
+  if (now?.state.seq === state.seq) topics.value = edit(topics.value, (copy) => copy.set(id, { ...now, acknowledged }));
+};
+
+const replayed =
+  <T>(handler: (data: T) => void) =>
+  (data: T) => {
+    handler(data);
+    if (running) missed.push(() => handler(data));
+  };
+
 export const events = {
   status({ connected: now }: { connected: boolean }) {
     const regained = now && !connected.value;
     connected.value = now;
-    if (regained) load().catch(console.error);
+    if (regained) resync().catch(console.error);
   },
-  topic(topic: TopicView) {
+  topic: replayed((topic: TopicView) => {
     const id = topicId(topic.source, topic.key);
     topics.value = edit(topics.value, (copy) => (topic.forgotten ? copy.delete(id) : copy.set(id, topic)));
     if (topic.forgotten) forgotten.value = { source: topic.source, key: topic.key };
-  },
-  message(record: RecordView) {
+  }),
+  message: replayed((record: RecordView) => {
     if (record.message.form) {
       questions.value = edit(questions.value, (copy) => copy.set(questionId(record.source, record.message.id), record));
     }
@@ -66,12 +103,11 @@ export const events = {
       alerts.value = [record, ...alerts.value.filter((one) => parseTime(one.message.time) >= since)];
     }
     arrived.value = record;
-  },
-  outcome(outcome: Outcome) {
-    forgetQuestion(outcome.source, outcome.question);
-  },
+  }),
+  outcome: replayed((outcome: Outcome) => forgetQuestion(outcome.source, outcome.question)),
   stale() {
-    load().catch(console.error);
+    resync().catch(console.error);
+    opened.value += 1;
   },
 };
 
@@ -86,3 +122,9 @@ export const sources = computed(() =>
     ]),
   ].sort(),
 );
+
+const isAsking = (topic: TopicView) => questions.value.has(questionId(topic.source, topic.state.message.id));
+export const problems = computed(() =>
+  [...topics.value.values()].filter((topic) => !isAsking(topic) && isProblem(topic) && !topic.acknowledged).sort(worstFirst),
+);
+export const needed = computed(() => (questions.value.size > 0 ? "ask" : (problems.value[0]?.state.message.level ?? null)));

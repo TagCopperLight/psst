@@ -8,7 +8,7 @@ import { MessageList } from "../rows";
 import { go, location } from "../router";
 import { arrived, forgotten } from "../state";
 import { type Level, rank } from "../types";
-import { Empty, Loading, PageHead, Seg } from "../ui";
+import { Empty, Loading, PageHead, Seg, SkeletonRows } from "../ui";
 
 interface Filter {
   text: string;
@@ -23,7 +23,7 @@ const read = (search: string): Filter => {
 
 export function Timeline() {
   const filter = read(location.value.search);
-  const { records, setRecords, end } = useHistory({ text: filter.text, source: filter.source, level: filter.level });
+  const { records, change, end } = useHistory({ text: filter.text, source: filter.source, level: filter.level });
 
   useEffect(() => {
     const record = arrived.value;
@@ -32,12 +32,12 @@ export function Timeline() {
       !filter.text &&
       (!filter.source || filter.source === record.source) &&
       rank(record.message.level) >= rank(filter.level);
-    if (matches) setRecords((shown) => (shown?.some((one) => one.seq === record.seq) ? shown : [record, ...(shown ?? [])]));
+    if (matches) change((shown) => (shown.some((one) => one.seq === record.seq) ? shown : [record, ...shown]));
   }, [arrived.value]);
 
   useEffect(() => {
     const gone = forgotten.value;
-    if (gone) setRecords((shown) => shown?.filter((one) => one.source !== gone.source || one.message.key !== gone.key) ?? shown);
+    if (gone) change((shown) => shown.filter((one) => one.source !== gone.source || one.message.key !== gone.key));
   }, [forgotten.value]);
 
   const set = (change: Partial<Filter>) => {
@@ -67,7 +67,11 @@ export function Timeline() {
         active={filter.source !== "" || filter.level !== "info"}
         reset={() => set({ source: "", level: "info" })}
       />
-      {records === null && <Loading />}
+      {records === null && (
+        <Loading>
+          <SkeletonRows count={8} />
+        </Loading>
+      )}
       {records?.length === 0 && <Empty>No message matches</Empty>}
       {records && <MessageList records={records} />}
       {end}

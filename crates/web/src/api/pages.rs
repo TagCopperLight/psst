@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Path, Query, State},
+    http::header,
+    response::IntoResponse,
 };
 use jiff::{SignedDuration, Timestamp};
 use psst_protocol::{Level, Reply, Request};
@@ -10,8 +12,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{ApiError, ApiResult, Session, TopicView, ask, records};
-use crate::app::App;
+use super::{ApiError, ApiResult, BodyView, Session, TopicView, ask, digest, records};
+use crate::{app::App, cache::FOREVER};
 
 const LONGEST_PAGE: u32 = 200;
 
@@ -54,6 +56,32 @@ pub async fn history(
         limit: query.limit.unwrap_or(50).min(LONGEST_PAGE),
     };
     messages(&app, request).await
+}
+
+pub async fn body(
+    State(app): State<Arc<App>>,
+    _: Session,
+    Path((seq, wanted)): Path<(i64, String)>,
+) -> ApiResult<impl IntoResponse> {
+    let request = Request::Received {
+        after: seq.saturating_sub(1),
+        limit: 1,
+    };
+    let Reply::Messages { messages } = ask(&app, request).await? else {
+        return Err(unexpected());
+    };
+    let message = match messages.first() {
+        Some(record) if record.seq == seq => Some(record.message()?),
+        _ => None,
+    };
+    let body = message
+        .and_then(|message| message.body)
+        .filter(|body| digest(&body.data) == wanted)
+        .ok_or_else(|| ApiError::NotFound("this message is gone".into()))?;
+    Ok((
+        [(header::CACHE_CONTROL, FOREVER)],
+        Json(BodyView::whole(body)),
+    ))
 }
 
 fn words(text: &str) -> Option<String> {

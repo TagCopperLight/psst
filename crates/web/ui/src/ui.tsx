@@ -1,9 +1,11 @@
 import { signal } from "@preact/signals";
 import type { ButtonHTMLAttributes, ComponentChildren } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
+import { get } from "./api";
 import { Diff } from "./diff";
-import type { Body, Level, Message } from "./types";
+import { cover } from "./router";
+import type { Body, Level, RecordView } from "./types";
 
 export const now = signal(Date.now());
 setInterval(() => (now.value = Date.now()), 30_000);
@@ -149,6 +151,17 @@ export const Eye = () => (
   </svg>
 );
 
+const TabIcon = ({ path }: { path: string }) => (
+  <svg viewBox="0 0 20 20" width="21" height="21" aria-hidden="true">
+    <path d={path} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+export const HomeIcon = () => <TabIcon path="M3.5 9L10 3.5 16.5 9v7.5h-4.5v-4.5h-4v4.5H3.5z" />;
+export const TopicsIcon = () => <TabIcon path="M4 5h.01M4 10h.01M4 15h.01M7.5 5H16.5M7.5 10H16.5M7.5 15H16.5" />;
+export const TimelineIcon = () => <TabIcon path="M10 3a7 7 0 110 14 7 7 0 010-14M10 6.5V10l2.5 1.5" />;
+export const SettingsIcon = () => <TabIcon path="M3.5 6.5h7M14.5 6.5h2M3.5 13.5h2M9.5 13.5h7M12.5 4.5a2 2 0 110 4 2 2 0 010-4M7.5 11.5a2 2 0 110 4 2 2 0 010-4" />;
+
 export const Bell = () => (
   <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
     <path d="M5 8a5 5 0 0110 0v3l1.5 2.5h-13L5 11zM8.5 16a1.5 1.5 0 003 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
@@ -240,7 +253,7 @@ export const Strip = ({ bins }: { bins: (Tone | null)[] }) => (
   </span>
 );
 
-const narrow = matchMedia("(max-width: 700px)");
+const narrow = matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)");
 export const phone = signal(narrow.matches);
 narrow.addEventListener("change", (event) => (phone.value = event.matches));
 
@@ -282,22 +295,72 @@ export function Fact({ name, children }: { name: ComponentChildren; children: Co
 
 const decode = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 
-export function MessageBody({ message }: { message: Message }) {
-  const content = message.body;
-  if (!content) return null;
-  if (content.type.startsWith("image/")) {
-    return <img class="body-image" src={`data:${content.type};base64,${content.data}`} alt={message.summary} />;
+export function MessageBody({ record }: { record: RecordView }) {
+  const body = record.message.body;
+  if (!body) return null;
+  if (body.digest) return <LateBody key={body.digest} path={`/api/bodies/${record.seq}/${body.digest}`} summary={record.message.summary} />;
+  return <WholeBody body={body} summary={record.message.summary} />;
+}
+
+function LateBody({ path, summary }: { path: string; summary: string }) {
+  const [body, setBody] = useState<Body | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = () => {
+    setFailed(false);
+    return get<Body>(path).then(setBody, () => setFailed(true));
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  if (body) return <WholeBody body={body} summary={summary} />;
+  if (failed) {
+    return (
+      <div class="body-text body-late">
+        <p>The details didn't load.</p>
+        <Button onClick={load}>Retry</Button>
+      </div>
+    );
   }
-  const data = decode(content.data);
-  if (content.type.startsWith("text/")) {
-    const text = new TextDecoder().decode(data);
-    if (content.type === "text/x-diff") return <Diff text={text} />;
-    return <pre class="body-text">{text}</pre>;
-  }
-  const href = URL.createObjectURL(new Blob([data], { type: content.type }));
   return (
-    <a class="button" href={href} download="body">
-      Download {content.type}
+    <div class="body-text body-late" aria-label="Loading">
+      <i class="bone" />
+      <i class="bone" />
+      <i class="bone" />
+    </div>
+  );
+}
+
+function WholeBody({ body, summary }: { body: Body; summary: string }) {
+  if (body.text !== undefined) return body.type === "text/x-diff" ? <Diff text={body.text} /> : <Text text={body.text} />;
+  if (body.type.startsWith("image/")) return <img class="body-image" src={`data:${body.type};base64,${body.data}`} alt={summary} />;
+  return <Download body={body} />;
+}
+
+const FOLDED_LINES = 16;
+const FOLDED_LENGTH = 1200;
+
+function Text({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const lines = useMemo(() => text.trimEnd().split("\n"), [text]);
+  const folded = phone.value && !open && (lines.length > FOLDED_LINES || text.length > FOLDED_LENGTH);
+  return (
+    <>
+      <pre class={`body-text ${folded ? "folded" : ""}`}>{folded ? lines.slice(0, FOLDED_LINES).join("\n") : text}</pre>
+      {folded && (
+        <button type="button" class="button unfold" onClick={() => setOpen(true)}>
+          Show all{lines.length > 1 && ` ${lines.length} lines`}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Download({ body }: { body: Body }) {
+  const href = useMemo(() => URL.createObjectURL(new Blob([decode(body.data!)], { type: body.type })), [body]);
+  useEffect(() => () => URL.revokeObjectURL(href), [href]);
+  return (
+    <a class="button body-file" href={href} download="body">
+      Download {body.type}
     </a>
   );
 }
@@ -402,6 +465,17 @@ export const SkeletonCards = ({ count }: { count: number }) => (
   </div>
 );
 
+export const SkeletonRows = ({ count }: { count: number }) => (
+  <div class="bone-rows" aria-label="Loading">
+    {Array.from({ length: count }, () => (
+      <div class="bone-row">
+        <i class="bone bone-head" />
+        <i class="bone bone-summary" />
+      </div>
+    ))}
+  </div>
+);
+
 export const Empty = ({ children }: { children: ComponentChildren }) => <p class="empty">{children}</p>;
 
 function usePopover() {
@@ -483,7 +557,14 @@ export function Menu({ label, face, children }: { label: string; face?: Componen
         {face}
         <More />
       </button>
-      {open && (
+      {open && phone.value && (
+        <Sheet label={label} close={() => setOpen(false)} bare>
+          <div class="sheet-menu" role="menu" aria-label={label}>
+            {children(() => setOpen(false))}
+          </div>
+        </Sheet>
+      )}
+      {open && !phone.value && (
         <span class={`picker-menu menu ${up ? "up" : ""}`} role="menu" aria-label={label} onKeyDown={move}>
           <span class="picker-options">{children(() => setOpen(false))}</span>
         </span>
@@ -511,13 +592,16 @@ function scrolled(target: EventTarget | null, root: HTMLElement) {
 }
 
 export function Sheet({ label, close, bare = false, children }: { label: string; close: () => unknown; bare?: boolean; children: ComponentChildren }) {
+  const closing = useRef(close);
+  closing.current = close;
   const sheet = useRef<HTMLDivElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     if (!sheet.current?.contains(document.activeElement)) sheet.current?.focus();
+    const uncover = cover(() => closing.current());
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape") closing.current();
       if (event.key !== "Tab" || !sheet.current) return;
       const inside = [...sheet.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
       const edge = event.shiftKey ? inside[0] : inside.at(-1);
@@ -529,11 +613,12 @@ export function Sheet({ label, close, bare = false, children }: { label: string;
     document.addEventListener("keydown", key);
     document.body.classList.add("sheet-open");
     return () => {
+      uncover();
       document.removeEventListener("keydown", key);
       document.body.classList.remove("sheet-open");
-      opener?.focus();
+      opener?.focus({ preventScroll: true });
     };
-  }, [close]);
+  }, []);
   useEffect(() => {
     const el = sheet.current;
     const bg = backdrop.current;
@@ -580,7 +665,7 @@ export function Sheet({ label, close, bare = false, children }: { label: string;
         el.style.transform = "translateY(100%)";
         bg.style.transition = "opacity 160ms ease";
         bg.style.opacity = "0";
-        timer = window.setTimeout(close, 160);
+        timer = window.setTimeout(() => closing.current(), 160);
       } else {
         el.style.transition = "transform 180ms ease";
         el.style.transform = "";
@@ -599,7 +684,7 @@ export function Sheet({ label, close, bare = false, children }: { label: string;
       el.removeEventListener("touchend", onEnd);
       el.removeEventListener("touchcancel", onEnd);
     };
-  }, [close]);
+  }, []);
   return (
     <div class="sheet-layer">
       <div class="sheet-backdrop" ref={backdrop} onClick={close} />

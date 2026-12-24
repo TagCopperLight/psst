@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 
-import { ApiError, get, listen } from "./api";
+import { follow, forgetKept, get, listen, refused, unreachable } from "./api";
 import { Home } from "./pages/home";
 import { Frame, Login, Pair } from "./pages/entry";
 import { Question } from "./pages/question";
@@ -9,10 +9,12 @@ import { Settings } from "./pages/settings";
 import { Timeline } from "./pages/timeline";
 import { Topic } from "./pages/topic";
 import { Topics } from "./pages/topics";
+import { endSession } from "./notifications";
 import { location } from "./router";
-import { connected, cut, events, load, loaded, me } from "./state";
+import { connected, cut, events, load, loaded, me, needed, opened, recallState, resync, synced } from "./state";
 import type { Me } from "./types";
-import { Button, fail, phone, Toasts } from "./ui";
+import { Button, Dot, fail, HomeIcon, phone, SettingsIcon, TimelineIcon, Toasts, TopicsIcon } from "./ui";
+import { keepUpdated } from "./update";
 import "@fontsource/instrument-serif/400.css";
 import "@fontsource/instrument-serif/400-italic.css";
 import "@fontsource-variable/geist";
@@ -33,30 +35,37 @@ function App() {
 function Gated() {
   const [gate, setGate] = useState<Gate>({ kind: "checking" });
   const check = () =>
-    get<Me>("/api/me").then(
-      (found) => {
-        me.value = found;
-        connected.value = found.connected;
-        setGate({ kind: "in" });
-      },
-      (error) => {
-        if (error instanceof ApiError && error.status === 401) setGate({ kind: error.body.next === "login" ? "login" : "pair" });
-        else setGate({ kind: "unreachable" });
-      },
-    );
+    follow<Me>("/api/me", (found, fresh) => {
+      me.value = found;
+      connected.value = fresh ? found.connected : true;
+      setGate({ kind: "in" });
+    }).catch((error) => {
+      if (refused(error)) {
+        forgetKept().catch(console.error);
+        endSession();
+        setGate({ kind: error.body.next === "login" ? "login" : "pair" });
+      } else setGate((now) => (now.kind === "in" ? now : { kind: "unreachable" }));
+    });
   useEffect(() => {
+    recallState().catch(console.error);
     check();
   }, []);
   useEffect(() => {
     if (gate.kind !== "in") return;
-    load().catch((error) => {
-      if (!(error instanceof ApiError && error.status === 503)) fail(error);
+    const quiet = (error: unknown) => {
+      if (refused(error)) check();
+      else if (!unreachable(error)) fail(error);
+    };
+    load().catch(quiet);
+    return listen({
+      handlers: events,
+      opened() {
+        opened.value += 1;
+        resync().catch(quiet);
+      },
+      waking: () => (synced.value = false),
+      closed: () => get("/api/me").catch(quiet),
     });
-    listen(events, () =>
-      get("/api/me").catch((error) => {
-        if (error instanceof ApiError && error.status === 401) check();
-      }),
-    );
   }, [gate.kind]);
 
   switch (gate.kind) {
@@ -81,10 +90,10 @@ function Gated() {
 }
 
 const NAV = [
-  ["/", "Home"],
-  ["/topics", "Topics"],
-  ["/timeline", "Timeline"],
-  ["/settings", "Settings"],
+  ["/", "Home", HomeIcon],
+  ["/topics", "Topics", TopicsIcon],
+  ["/timeline", "Timeline", TimelineIcon],
+  ["/settings", "Settings", SettingsIcon],
 ] as const;
 
 const section = (path: string) => (path.startsWith("/topic/") ? "/topics" : path);
@@ -93,8 +102,14 @@ function Shell() {
   const path = location.value.path;
   const nav = (
     <nav>
-      {NAV.map(([href, label]) => (
+      {NAV.map(([href, label, Icon]) => (
         <a href={href} class={section(path) === href ? "active" : ""}>
+          {phone.value && (
+            <span class="tab-icon">
+              <Icon />
+              {href === "/" && needed.value && <Dot tone={needed.value} />}
+            </span>
+          )}
           {label}
         </a>
       ))}
@@ -113,6 +128,7 @@ function Shell() {
           <span>{cut.value}</span>
         </p>
       )}
+      {!cut.value && !synced.value && <div class="syncing" role="status" aria-label="Updating" />}
       <main class={cut.value && loaded.value ? "dimmed" : undefined}>
         <Page path={path} />
       </main>
@@ -133,5 +149,5 @@ function Page({ path }: { path: string }) {
   return <p class="empty">Nothing here</p>;
 }
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(console.error);
+keepUpdated().catch(console.error);
 render(<App />, document.getElementById("app")!);

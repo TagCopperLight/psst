@@ -1,19 +1,23 @@
 use axum::{
-    http::{HeaderValue, Uri, header},
+    http::{HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
 use rust_embed::RustEmbed;
+
+use crate::cache::FOREVER;
 
 #[derive(RustEmbed)]
 #[folder = "ui/dist/"]
 struct Assets;
 
+const FINGERPRINTED: &str = "assets/";
 const POLICY: &str = "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'";
 
 pub async fn serve(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let (path, file) = match Assets::get(path) {
         Some(file) => (path, file),
+        None if path.starts_with(FINGERPRINTED) => return StatusCode::NOT_FOUND.into_response(),
         None => (
             "index.html",
             Assets::get("index.html").expect("the app ships an index.html"),
@@ -25,7 +29,9 @@ pub async fn serve(uri: Uri) -> Response {
     let mime =
         HeaderValue::from_str(mime).unwrap_or(HeaderValue::from_static("application/octet-stream"));
     headers.insert(header::CONTENT_TYPE, mime);
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    if path.starts_with(FINGERPRINTED) {
+        headers.insert(header::CACHE_CONTROL, FOREVER);
+    }
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(POLICY),

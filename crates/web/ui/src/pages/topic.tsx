@@ -2,13 +2,13 @@ import { useEffect, useState } from "preact/hooks";
 
 import { MONTH, useActivity } from "../activity";
 import { AnswerForm } from "../answer";
-import { post } from "../api";
+import { follow, post } from "../api";
 import { useHistory } from "../history";
-import { AckButton, Crumb, MessageList, tone, toneName } from "../rows";
-import { loadRules, ruleLabel, saveRules, RULE_OR_DEFAULT_OPTIONS, withTopicRule } from "../rules";
+import { AckButton, Crumb, KeyTitle, MessageList, tone, toneName } from "../rows";
+import { RULES_PATH, ruleLabel, saveRules, RULE_OR_DEFAULT_OPTIONS, withTopicRule } from "../rules";
 import { canAct, loaded, topicId, topics } from "../state";
 import type { Rule, Rules } from "../types";
-import { Bell, BellOff, Card, Empty, fail, Loading, Menu, MessageBody, Section, Strip, Trash, When } from "../ui";
+import { Bell, BellOff, Card, Empty, fail, Loading, Menu, MessageBody, Section, SkeletonRows, Strip, Trash, When } from "../ui";
 
 export function Topic({ source, topicKey }: { source: string; topicKey: string }) {
   const id = topicId(source, topicKey);
@@ -21,7 +21,9 @@ export function Topic({ source, topicKey }: { source: string; topicKey: string }
     <div class="page topic">
       <Crumb source={source} />
       <div class="page-head-row">
-        <h1 class="page-title">{topicKey}</h1>
+        <h1 class="page-title">
+          <KeyTitle value={topicKey} />
+        </h1>
         {topic && <TopicTools source={source} topicKey={topicKey} />}
       </div>
       {topic && message ? (
@@ -57,7 +59,7 @@ export function Topic({ source, topicKey }: { source: string; topicKey: string }
           />
           {message.body && (
             <div class="topic-body">
-              <MessageBody message={message} />
+              <MessageBody record={topic.state} />
             </div>
           )}
           {asking && <AnswerForm key={message.id} record={topic.state} />}
@@ -81,7 +83,7 @@ function TopicTools({ source, topicKey }: { source: string; topicKey: string }) 
   const [rules, setRules] = useState<Rules | null>(null);
   const [forgetting, setForgetting] = useState(false);
   useEffect(() => {
-    loadRules().then(setRules, fail);
+    follow<Rules>(RULES_PATH, setRules).catch(fail);
   }, [source, topicKey]);
   if (!rules) return null;
   const rule = rules.topics[source]?.[topicKey] ?? "";
@@ -143,7 +145,13 @@ function History({ source, topicKey }: { source: string; topicKey: string }) {
   const { records, end } = useHistory({ source, key: topicKey }, topics.value.get(topicId(source, topicKey))?.state.seq);
   return (
     <Section title="History">
-      <MessageList records={records ?? []} inTopic />
+      {records ? (
+        <MessageList records={records} inTopic />
+      ) : (
+        <Loading>
+          <SkeletonRows count={5} />
+        </Loading>
+      )}
       {end}
     </Section>
   );

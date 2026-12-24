@@ -3,7 +3,7 @@ import { useCallback, useState } from "preact/hooks";
 
 import { post } from "./api";
 import { answerPath, sourcePath, topicPath } from "./router";
-import { canAct, questionId, questions } from "./state";
+import { canAct, mark, questionId, questions, synced } from "./state";
 import { isLoud, type RecordView, type TopicView } from "./types";
 import { BodyMark, Button, Check, clock, Dot, fullTime, MessageBody, parseTime, Sheet, type Tone, Undo } from "./ui";
 
@@ -31,8 +31,17 @@ export const toneName = (record: RecordView) => (tone(record) === "ask" ? "quest
 export function AckButton({ topic }: { topic: TopicView }) {
   if (!canAct.value) return null;
   const [label, path, Icon] = topic.acknowledged ? ["Unacknowledge", "/api/unacknowledge", Undo] : ["Acknowledge", "/api/acknowledge", Check];
+  const toggle = async () => {
+    mark(topic, !topic.acknowledged);
+    try {
+      await post(path, { source: topic.source, key: topic.key });
+    } catch (error) {
+      mark(topic, topic.acknowledged);
+      throw error;
+    }
+  };
   return (
-    <Button class="icon" aria-label={label} title={label} onClick={() => post(path, { source: topic.source, key: topic.key })}>
+    <Button class="icon" aria-label={label} title={label} disabled={!synced.value} onClick={toggle}>
       <Icon />
     </Button>
   );
@@ -48,6 +57,17 @@ export function KeyText({ value }: { value: string }) {
     </>
   );
 }
+
+export const KeyTitle = ({ value }: { value: string }) => (
+  <>
+    {value.split(/(?<=\/)/).map((part) => (
+      <>
+        {part}
+        <wbr />
+      </>
+    ))}
+  </>
+);
 
 export function Where({ source, topicKey, link = true }: { source: string; topicKey?: string; link?: boolean }) {
   if (!topicKey) return <span class="tag">{source}</span>;
@@ -138,7 +158,7 @@ export function MessagePanel({ records, inTopic = false, close }: { records: Rec
         {fullTime(message.time)}
       </time>
       <h2 class="sheet-title">{message.summary}</h2>
-      <MessageBody message={message} />
+      <MessageBody record={record} />
       {(record.signer !== record.source || records.length > 1) && (
         <p class="sheet-details">
           {record.signer !== record.source && (
@@ -168,7 +188,7 @@ const follows = (above: RecordView[], row: RecordView[]) =>
   above[0].source === row[0].source && parseTime(above.at(-1)!.message.time) - parseTime(row[0].message.time) <= RUN;
 
 export const likeness = ({ seq, source, signer, message }: RecordView) =>
-  message.form ? `question ${seq}` : JSON.stringify([source, signer, message.key, message.level, message.summary, message.body?.type, message.body?.data]);
+  message.form ? `question ${seq}` : JSON.stringify([source, signer, message.key, message.level, message.summary, message.body?.type, message.body?.text ?? message.body?.digest]);
 
 function stamp(time: string) {
   const at = new Date(parseTime(time));
